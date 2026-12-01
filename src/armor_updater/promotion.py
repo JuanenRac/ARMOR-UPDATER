@@ -169,12 +169,21 @@ class PromotionJournal:
             return None
 
 
+def _same_folder(first: Path, second: Path) -> bool:
+    """True when both paths lead to one folder (a link or a junction is followed)."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
 def recover_interrupted_promotion(workspace_root: Path) -> list[str]:
     """Heals a promotion that a crash left half done. Called before any work. Returns what it did (empty when nothing was pending).
 
-    - phase `begun`: nothing was renamed; the candidate in staging is thrown away.
+    - phase `begun`: the first rename may or may not have been made (the crash can come before the phase is written): when the project's folder is missing and the old one is at the
+      backup, it comes back; the candidate in staging is thrown away.
     - phase `backed_up`: the old checkout was renamed away and the new one may not be in place: when the project's folder is missing the old one comes back (the candidate in staging is
-      thrown away); when it is there the update did finish and the journal is just cleared.
+      thrown away); when it is there the update did finish and the journal is just cleared. A candidate the project's path leads to (a link made just before the crash) is never removed.
     - phase `promoted`: both renames are done; the journal is cleared.
     """
     journal = PromotionJournal(workspace_root)
@@ -186,7 +195,7 @@ def recover_interrupted_promotion(workspace_root: Path) -> list[str]:
         return []
     path, staging, backup = Path(promotion.path), Path(promotion.staging), Path(promotion.backup)
     actions: list[str] = []
-    if promotion.phase == "backed_up" and not path.exists():
+    if promotion.phase != "promoted" and promotion.backup and not path.exists():
         if backup.exists():
             try:
                 backup.rename(path)
@@ -194,9 +203,9 @@ def recover_interrupted_promotion(workspace_root: Path) -> list[str]:
             except OSError as error:
                 actions.append(f"{promotion.project}: an interrupted update could not be undone ({error}); the previous checkout is at {backup}")
                 return actions   # the record stays: the next run tries again
-        else:
+        elif promotion.phase == "backed_up":
             actions.append(f"{promotion.project}: an interrupted update left no checkout in {path} and no backup at {backup}")
-    if promotion.phase != "promoted" and staging.exists():
+    if promotion.phase != "promoted" and staging.exists() and not _same_folder(path, staging):
         shutil.rmtree(staging, ignore_errors=True)
     journal.complete()
     return actions

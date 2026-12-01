@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from armor_updater import install, promotion
+from armor_updater import install, promotion, releases
 from armor_updater.detect import discover_workspace
 from armor_updater.install import install_order, install_or_update
 from armor_updater.promotion import (
@@ -293,3 +293,30 @@ def test_the_nested_build_folders_are_not_carried_over(tmp_path: Path, monkeypat
     assert result.ok, result.message
     assert (local / "data" / "users.json").read_text(encoding="utf-8") == "kept"
     assert not (local / "app" / "build").exists() and not (local / ".gradle").exists()
+
+
+def test_a_crash_after_the_first_rename_but_before_it_was_written_down_is_healed(tmp_path: Path):
+    path, staging, backup = tmp_path / "ARMOR-EXAMPLE", tmp_path / ".staging", tmp_path / "backup"
+    staging.mkdir()
+    backup.mkdir()
+    (backup / "old.txt").write_text("old", encoding="utf-8")
+    promotion.PromotionJournal(tmp_path).begin(promotion.Promotion("ARMOR-EXAMPLE", str(path), str(staging), str(backup), "begun"))
+    actions = promotion.recover_interrupted_promotion(tmp_path)
+    assert (path / "old.txt").read_text(encoding="utf-8") == "old"
+    assert actions and not staging.exists() and not backup.exists()
+    assert promotion.PromotionJournal(tmp_path).read() is None
+
+
+def test_a_release_the_project_already_leads_to_is_not_removed_by_the_recovery(tmp_path: Path):
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "new.txt").write_text("new", encoding="utf-8")
+    path = tmp_path / "ARMOR-EXAMPLE"
+    try:
+        releases.make_link(path, release)
+    except OSError:
+        pytest.skip("links to folders cannot be made here")
+    promotion.PromotionJournal(tmp_path).begin(promotion.Promotion("ARMOR-EXAMPLE", str(path), str(release), str(tmp_path / "moved"), "backed_up"))
+    promotion.recover_interrupted_promotion(tmp_path)
+    assert (path / "new.txt").read_text(encoding="utf-8") == "new"
+    assert promotion.PromotionJournal(tmp_path).read() is None
