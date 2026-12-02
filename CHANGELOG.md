@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A rate-limit reset time that is absurdly large no longer raises:** the sentence about the hourly limit of GitHub now falls back to the plain status code when the reset header is out of range for the platform, instead of ending the lookup of that project with an overflow error.
+- **Tests for the corners the coverage report left open:** the releases layout when links, junctions, backups or the check after a switch fail; every refusal and failure of an install, an update and an update as a release, with git and the build replaced by a script; the Tk window without a screen (rows, selection, buttons, the queue of results, the scan); every way a manifest or a profiles file can be wrong; the lookup of GitHub when the network, the limit or a manifest misbehaves; and the shared-contracts notices.
 - **Tests for the registry tool when ssh-keygen or the files fail:** a manifest that cannot be read, a tag git does not find, a key whose public half cannot be had, a signing that fails or writes no file, a signature that does not verify (it is removed), a registry that passes the signature but cannot be read, and the command line without a key. They use a stand-in for ssh-keygen, so they need none on the machine. No behaviour changes.
 
 ## [0.2.6] - Healing of an update cut at the worst moment, solar touch screen in the Complete role
