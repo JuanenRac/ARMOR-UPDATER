@@ -152,7 +152,7 @@ def describe_http_error(exc: urllib.error.HTTPError) -> str:
         if reset_raw is not None:
             try:
                 reset_at = datetime.fromtimestamp(int(reset_raw), tz=timezone.utc)
-            except (TypeError, ValueError, OSError):
+            except (TypeError, ValueError, OSError, OverflowError):
                 pass
             else:
                 return (
