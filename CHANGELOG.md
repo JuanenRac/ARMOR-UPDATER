@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Tests for the registry tool when ssh-keygen or the files fail:** a manifest that cannot be read, a tag git does not find, a key whose public half cannot be had, a signing that fails or writes no file, a signature that does not verify (it is removed), a registry that passes the signature but cannot be read, and the command line without a key. They use a stand-in for ssh-keygen, so they need none on the machine. No behaviour changes.
+
 ## [0.2.6] - Healing of an update cut at the worst moment, solar touch screen in the Complete role
 
 - **An update cut at the worst moment is healed:** a crash right after the installed folder was moved aside (before that step was written down) now brings it back, and a crash right after the project was linked to its new release no longer removes that release.
