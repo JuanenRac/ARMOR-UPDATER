@@ -121,6 +121,7 @@ def window(monkeypatch, tmp_path):
 
     monkeypatch.setattr(gui.threading, "Thread", SameThread)
     monkeypatch.setattr(i18n, "save_lang_preference", lambda _lang: None)
+    monkeypatch.setattr(gui, "_default_deploy_filter", lambda: "all")   # on Linux the real default is the server category only
 
     win = gui.UpdaterGUI.__new__(gui.UpdaterGUI)
     win.root = Root()

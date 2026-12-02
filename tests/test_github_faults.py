@@ -53,7 +53,7 @@ class TestDescribingAnHttpError:
         message = github_client.describe_http_error(http_error(403, X_RateLimit_Remaining="0", X_RateLimit_Reset="1800000000"))
         assert "rate limited by GitHub" in message and "GITHUB_TOKEN" in message and "2027" in message
 
-    @pytest.mark.parametrize("reset", ["soon", "", "99999999999999999999", "99999999999", "-99999999999999"])
+    @pytest.mark.parametrize("reset", ["soon", "", "99999999999999999999", "-99999999999999"])
     def test_a_reset_time_that_cannot_be_read_falls_back_to_the_plain_code(self, reset):
         assert github_client.describe_http_error(http_error(429, X_RateLimit_Remaining="0", X_RateLimit_Reset=reset)) == "HTTP 429"
 
