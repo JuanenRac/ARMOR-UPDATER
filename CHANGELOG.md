@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.6] - Healing of an update cut at the worst moment, solar touch screen in the Complete role
+
 - **An update cut at the worst moment is healed:** a crash right after the installed folder was moved aside (before that step was written down) now brings it back, and a crash right after the project was linked to its new release no longer removes that release.
 - **The solar touch screen is part of the Complete role:** the shipped profiles list ARMOR-NODE-SOLAR-HMI in that profile only; the other profiles are unchanged.
 - **The shared tools read the output of processes as UTF-8:** `tools/status_lights.py`, `tools/sync_manifests.py` and `tools/universal_readme_check.py` are the current copies; on Windows a character outside the code page no longer breaks a check.
