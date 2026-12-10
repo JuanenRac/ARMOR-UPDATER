@@ -312,7 +312,11 @@ def _update_as_release(
         if result.returncode != 0:
             _rmtree_best_effort(new_release)
             return InstallResult(False, f"{what} (exit {result.returncode}); {path} was not modified", _command_output(result))
-    _carry_over_local_data(path, new_release, progress=progress)
+    try:
+        _carry_over_local_data(path, new_release, progress=progress)
+    except DirtyCheckError as exc:
+        _rmtree_best_effort(new_release)
+        return InstallResult(False, f"{exc}; {path} was not modified")
     result = _run(["git", "merge", "--ff-only", candidate_sha], cwd=new_release, capture_output=capture)
     if result.returncode != 0:
         _rmtree_best_effort(new_release)
@@ -551,7 +555,11 @@ def clone_or_pull(
             _command_output(result),
         )
 
-    _carry_over_local_data(path, staging_path, progress=progress)
+    try:
+        _carry_over_local_data(path, staging_path, progress=progress)
+    except DirtyCheckError as exc:
+        _rmtree_best_effort(staging_path)
+        return InstallResult(False, f"{exc}; {path} was not modified")
 
     _checkpoint(progress, "validation", "Applying the accepted candidate in the isolated staging clone.")
     result = _run(["git", "merge", "--ff-only", candidate_sha], cwd=staging_path, capture_output=progress is not None)

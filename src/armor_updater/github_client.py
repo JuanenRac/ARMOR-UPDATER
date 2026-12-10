@@ -45,7 +45,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import (
     ThreadPoolExecutor,
     as_completed,
@@ -102,6 +102,8 @@ GITHUB_GIT_BASE = "https://github.com"
 # own lifetime, only spend more of the rate limit.
 RETRY_MAX_ATTEMPTS = 3
 RETRY_BACKOFF_BASE_S = 0.5
+#: The longest Retry-After that is waited for. A longer one is not slept through: the call fails and says when to try again.
+RETRY_AFTER_MAX_S = 120.0
 
 
 def _retry_after_seconds(exc: urllib.error.HTTPError) -> float | None:
@@ -147,6 +149,13 @@ def describe_http_error(exc: urllib.error.HTTPError) -> str:
     `GITHUB_TOKEN` (unauthenticated requests are capped at 60/hour;
     an authenticated call raises that to ~5000/hour)."""
     headers = exc.headers
+    wait = _retry_after_seconds(exc)
+    if wait is not None and wait > RETRY_AFTER_MAX_S and not is_primary_rate_limited(exc):
+        try:
+            again = (datetime.now(timezone.utc) + timedelta(seconds=wait)).isoformat(timespec="minutes")
+        except (OverflowError, ValueError):
+            return f"HTTP {exc.code} - GitHub asks to wait longer than a clock can say"
+        return f"rate limited by GitHub - try again at {again}"
     if is_primary_rate_limited(exc):
         reset_raw = headers.get("X-RateLimit-Reset")
         if reset_raw is not None:
@@ -196,7 +205,7 @@ def _urlopen_with_retries(
                 return response.read()
         except urllib.error.HTTPError as exc:
             retry_after = _retry_after_seconds(exc)
-            if retry_after is None or attempt >= max_attempts:
+            if retry_after is None or attempt >= max_attempts or retry_after > RETRY_AFTER_MAX_S:
                 raise
             sleep(retry_after)
         except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, http.client.HTTPException):

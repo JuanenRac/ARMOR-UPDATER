@@ -106,12 +106,18 @@ def _rmtree_best_effort(path: Path) -> None:
 
 def _real_untracked_paths(path: Path) -> list[str]:
     """Every path (relative to `path`) git considers untracked or ignored (`??`/`!!`): the local data that `git clone --local` never copies (it only copies the committed objects).
-    A modified TRACKED file is never included - that already blocks the update separately."""
+    A modified TRACKED file is never included - that already blocks the update separately. When `git status` fails there is no list to give: an empty one would promote a new
+    copy without the person's settings, users and certificates, so it raises DirtyCheckError and the update stops."""
     result = subprocess.run(
         ["git", "status", "--porcelain", "--ignored", "-uall", "-z"],
         cwd=str(path), check=False, capture_output=True, creationflags=NO_WINDOW, **_GIT_PATHS,
     )
-    if result.returncode != 0 or not result.stdout:
+    if result.returncode != 0:
+        raise DirtyCheckError(
+            f"could not list the local data of {path} - `git status` itself failed "
+            f"(exit {result.returncode}): {result.stderr.strip() or '(no stderr)'}"
+        )
+    if not result.stdout:
         return []
     paths: list[str] = []
     for entry in result.stdout.split("\0"):

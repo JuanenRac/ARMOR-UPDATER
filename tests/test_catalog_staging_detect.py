@@ -244,7 +244,8 @@ def test_untracked_and_ignored_files_are_the_local_data(tmp_path: Path):
     (path / "tracked.txt").write_text("modified\n", encoding="utf-8")
     assert sorted(staging._real_untracked_paths(path)) == ["cache/a.bin", "notes.txt", "secret.env"]
     (tmp_path / "plain").mkdir()
-    assert staging._real_untracked_paths(tmp_path / "plain") == []                     # not a repository: nothing to carry
+    with pytest.raises(staging.DirtyCheckError):                                      # not a repository: no list, which is not an empty list
+        staging._real_untracked_paths(tmp_path / "plain")
 
 
 def test_a_modified_tracked_file_blocks_and_untracked_data_does_not(tmp_path: Path):

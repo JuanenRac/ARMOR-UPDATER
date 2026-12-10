@@ -3,11 +3,11 @@
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
 # =============================================================================
-"""Commit-signature policy: warn by default, require on request.
+"""What may be installed: signed releases by default; the signature of each commit on top of that, on request.
 
-By default the updater trusts whatever the GitHub remote serves (a
-compromised account or repository could push a commit that this tool would
-then build and run). The policy decides what happens with a revision that
+The default channel ("release") installs only the newest tag vX.Y.Z whose signature verifies against the pinned keys of the ecosystem: a
+compromised account or repository that pushes a commit or an unsigned tag gets nothing installed. The "development" channel follows the tip
+of the default branch instead, for people who test. The commit policy decides what happens, on either channel, with a revision that
 carries no valid GPG or SSH signature (`git verify-commit`):
 
 * `warn` (the default): the install or update goes ahead, and the window and
