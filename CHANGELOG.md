@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.7] - Safer updates and more checks
+
 - **A step that hangs no longer blocks the updater:** a git command is ended after 10 minutes and a build after 60, with everything it started (`git_timeout_s` and `build_timeout_s` in the settings; 0 means no limit).
 - **A long wait asked by GitHub is not slept through:** past two minutes the call fails and says when to try again.
 - **An update stops when the local data cannot be listed**, instead of installing the new copy without the settings, users and certificates.
