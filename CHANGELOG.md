@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The test of a hanging step no longer fails when the ended process disappears while it is being read.
+
 ## [0.2.8] - Workflows without scheduled triggers
 
 - Figures of the structure record refreshed.
