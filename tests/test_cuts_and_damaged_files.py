@@ -142,17 +142,17 @@ class Download(io.BytesIO):
 
 
 def test_an_apk_that_arrives_short_is_reported_as_cut(monkeypatch):
-    monkeypatch.setattr(android_apk.urllib.request, "urlopen", lambda *a, **k: Download(b"half", 100))
+    monkeypatch.setattr(android_apk, "_open", lambda *a, **k: Download(b"half", 100))
     with pytest.raises(ValueError, match="cut: 4 of 100"):
-        android_apk._fetch("https://example.invalid/a.apk")
-    monkeypatch.setattr(android_apk.urllib.request, "urlopen", lambda *a, **k: Download(b"whole", 5))
-    assert android_apk._fetch("https://example.invalid/a.apk") == b"whole"
+        android_apk._fetch("https://github.com/a.apk")
+    monkeypatch.setattr(android_apk, "_open", lambda *a, **k: Download(b"whole", 5))
+    assert android_apk._fetch("https://github.com/a.apk") == b"whole"
 
 
 def test_an_apk_download_that_breaks_is_a_value_error(monkeypatch):
-    monkeypatch.setattr(android_apk.urllib.request, "urlopen", lambda *a, **k: CutAnswer())
+    monkeypatch.setattr(android_apk, "_open", lambda *a, **k: CutAnswer())
     with pytest.raises(ValueError, match="cut"):
-        android_apk._fetch("https://example.invalid/a.apk")
+        android_apk._fetch("https://github.com/a.apk")
 
 
 def test_a_release_answer_that_is_not_an_object_is_refused():

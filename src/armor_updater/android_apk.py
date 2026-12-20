@@ -124,11 +124,15 @@ class _GitHubRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+#: Opens a request under the redirect rule above.
+_open = urllib.request.build_opener(_GitHubRedirects).open
+
+
 def _fetch(address: str) -> bytes:
     _check_address(address)
     request = urllib.request.Request(address, headers={"User-Agent": "armor-updater"})
     try:
-        with urllib.request.build_opener(_GitHubRedirects).open(request, timeout=30) as answer:   # noqa: S310 - https only, checked above and on every redirect
+        with _open(request, timeout=30) as answer:   # noqa: S310 - https only, checked above and on every redirect
             data = answer.read(MAX_APK_BYTES + 1)
             declared = str(getattr(answer, "headers", None) and answer.headers.get("Content-Length") or "")
     except http.client.HTTPException as error:
