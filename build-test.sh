@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 # ARMOR-UPDATER - build-test.sh
 # Same .venv setup as build.sh, but non-mutating: no version bump.
 # GPL-3.0-or-later.

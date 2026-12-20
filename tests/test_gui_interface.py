@@ -1,3 +1,5 @@
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 """The two desktop windows driven the way a person does: switching the language through all eight, the buttons that depend on the selection, and a project list that is
 drawn from real results. Qt runs offscreen and Tk is skipped where there is no display; nothing reaches the network and the saved language is never written."""
 import os

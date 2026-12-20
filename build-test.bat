@@ -1,4 +1,6 @@
 @echo off
+REM Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+REM GPL-3.0-or-later - see LICENSE
 rem Keep the window open for people, never in automation (CI / HYDRA_UMC_CI).
 set "KEEP_OPEN=pause"
 if defined CI set "KEEP_OPEN=ver >nul"

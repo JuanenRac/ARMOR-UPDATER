@@ -1,3 +1,5 @@
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 """What the two desktop windows do with the results the worker threads hand them: the state they keep and the steps they mark. The Qt bridge is built without starting its refresh, so no
 network and no thread is involved; the Qt part is skipped where PySide6 is not installed."""
 import os
