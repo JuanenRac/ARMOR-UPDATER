@@ -412,14 +412,14 @@ def cmd_android(args: argparse.Namespace) -> int:
                 if chosen is None:
                     print(f"the newest release of {args.project} has no single .apk with its .sha256 next to it: nothing to install", file=sys.stderr)
                     return 1
-                apk = Path(scratch) / chosen[0]
+                apk = Path(scratch) / "release.apk"   # a name of our own: the one in the release is not used as a path
                 apk.write_bytes(android_apk._fetch(assets[chosen[0]]))
                 published = android_apk.expected_hash(android_apk._fetch(assets[chosen[1]]).decode("utf-8", errors="replace")) or ""
                 print(f"release {tag}: {chosen[0]}")
         except (OSError, ValueError) as error:
             print(f"the APK could not be fetched: {error}", file=sys.stderr)
             return 1
-        outcome = android_apk.install_apk(apk, published, apply=args.apply, serial=args.serial or "", cert_sha256=args.cert_sha256 or "", adb=args.adb, apksigner=args.apksigner or "")
+        outcome = android_apk.install_apk(apk, published, apply=args.apply, serial=args.serial or "", cert_sha256=args.cert_sha256 or "", trusted=android_apk.trusted_signers(args.project), allow_unpinned=args.allow_unpinned, adb=args.adb, apksigner=args.apksigner or "")
     for step in outcome.steps:
         print(step)
     for warning in outcome.warnings:
@@ -514,7 +514,8 @@ def build_parser() -> argparse.ArgumentParser:
     android_p.add_argument("--apk", help="An APK on disk instead of the newest release (then --sha256 or --sha256-file is required).")
     android_p.add_argument("--sha256", help="The hash the release publishes for that APK.")
     android_p.add_argument("--sha256-file", help="The published hash file of that APK.")
-    android_p.add_argument("--cert-sha256", help="Pin the certificate the APK must be signed with (needs apksigner of the Android build-tools).")
+    android_p.add_argument("--cert-sha256", help="The certificate the APK must be signed with, instead of the one trusted for the project (needs apksigner of the Android build-tools).")
+    android_p.add_argument("--allow-unpinned", action="store_true", help="Install although no certificate is trusted for the project: the signer is then not checked.")
     android_p.add_argument("--serial", help="The phone to install on (needed when more than one is connected).")
     android_p.add_argument("--adb", default="adb", help="The adb program (default: the one on the path).")
     android_p.add_argument("--apksigner", help="The apksigner program (default: the one on the path).")
