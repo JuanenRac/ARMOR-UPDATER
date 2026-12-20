@@ -28,14 +28,14 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Language-Python%203.10%2B-3776ab.svg" alt="Linguaggio">
   <img src="https://img.shields.io/badge/Dependencies-none-2ea44f.svg" alt="Dependencies">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Lingue">
-  <img src="https://img.shields.io/badge/Tests-950%20passing-2ea44f.svg" alt="Test">
+  <img src="https://img.shields.io/badge/Tests-955%20passing-2ea44f.svg" alt="Test">
   <img src="https://img.shields.io/badge/Version-0.2.8-0f6cbd.svg" alt="Versione">
   <img src="https://img.shields.io/badge/Maturity-established-2EA44F.svg" alt="Maturità">
 </p>
 
 ---
 
-**Controllo di onestà - cosa funziona oggi:** La scoperta per manifesto, il confronto delle versioni, il controllo della firma, l'installazione e l'aggiornamento a tappe con il loro blocco, il loro diario, le copie e il ritorno indietro, il registro delle prove e le tabelle dell'interfaccia in otto lingue sono testati (950 test), e l'interfaccia Qt Quick è stata eseguita su Windows. Non è stata eseguita su ogni repository della famiglia da cima a fondo, e le installazioni che fa richiedono `git` e gli strumenti di compilazione di ciascun repository sulla macchina.
+**Controllo di onestà - cosa funziona oggi:** La scoperta per manifesto, il confronto delle versioni, il controllo della firma, l'installazione e l'aggiornamento a tappe con il loro blocco, il loro diario, le copie e il ritorno indietro, il registro delle prove e le tabelle dell'interfaccia in otto lingue sono testati (955 test), e l'interfaccia Qt Quick è stata eseguita su Windows. Non è stata eseguita su ogni repository della famiglia da cima a fondo, e le installazioni che fa richiedono `git` e gli strumenti di compilazione di ciascun repository sulla macchina.
 
 ---
 
@@ -47,7 +47,7 @@ GPL-3.0-or-later - see LICENSE
 | Maturità | Consolidato |
 | Ruolo | Strumento desktop che installa e aggiorna la famiglia su un PC, un progetto alla volta |
 | Tecnologia | Python 3.10+, git; PySide6 (Qt Quick) facoltativo |
-| Test | 950 (`python -m pytest tests -q`, circa sei minuti) |
+| Test | 955 (`python -m pytest tests -q`, circa sei minuti) |
 | Interfacce | `armor-updater --cli` con `status`, `install`, `update`, `rollback`, `backups` e `android`, e una finestra Qt Quick in otto lingue |
 | Gira su | Un PC con Python e git (la finestra ha girato solo su Windows) |
 | Su hardware reale | Non applicabile: è un programma da scrivania; la sua interfaccia Qt Quick è stata eseguita su Windows |
@@ -64,7 +64,7 @@ Ogni riga è una parte di questo repository e il semaforo dice a che punto è og
 | Area | Stato | Cosa significa qui |
 |---|---|---|
 | Software | 🟡 | La scoperta dei manifesti, il confronto delle versioni e l'installazione e aggiornamento a fasi funzionano; non sono stati eseguiti end to end contro tutti i repository della famiglia. |
-| Test | 🟢 | Superano 950 test (`python -m pytest tests -q`): la scoperta, il confronto delle versioni, il controllo della firma, l'installazione a fasi con blocco, diario, copie e ripristino, il registro delle prove e le tabelle delle otto lingue. |
+| Test | 🟢 | Superano 955 test (`python -m pytest tests -q`): la scoperta, il confronto delle versioni, il controllo della firma, l'installazione a fasi con blocco, diario, copie e ripristino, il registro delle prove e le tabelle delle otto lingue. |
 | Interfaccia | 🟡 | L'interfaccia Qt Quick è stata eseguita solo su Windows. |
 | Sicurezza | 🟡 | Il controllo della firma e il registro delle prove sono testati sull'host; non c'è stata una revisione indipendente. |
 | Aggiornamenti | 🟡 | Le installazioni che esegue richiedono `git` e gli strumenti di compilazione propri di ciascun repository sulla macchina. |
@@ -161,7 +161,7 @@ La finestra (Qt Quick, `pip install ".[gui]"`, avviata su Windows da `run-gui.vb
 
 ```bash
 pip install -e ".[dev]"                     # oppure ".[dev,gui]" per la finestra Qt Quick opzionale
-python -m pytest tests -q                   # 950 test, circa sei minuti
+python -m pytest tests -q                   # 955 test, circa sei minuti
 armor-updater --cli status                  # stato locale e GitHub di ogni repository
 armor-updater --cli install ARMOR-NETWORK   # clona, compila e installa un repository non ancora installato
 armor-updater --cli update ARMOR-NETWORK    # aggiorna uno installato (compilato e verificato prima di metterlo)
@@ -173,7 +173,7 @@ Vedi [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 ## 🧪 Test
 
 ```powershell
-python -m pytest tests -q  # 950 test, circa sei minuti
+python -m pytest tests -q  # 955 test, circa sei minuti
 python -I tools/armor_ci_validate.py
 ```
 
@@ -223,7 +223,7 @@ ARMOR-UPDATER/
 │   ├── i18n.py i18n_pt.py i18n_recovery.py result_text.py     le otto lingue
 │   ├── gui.py qt_gui.py qml/                                  la finestra Qt Quick opzionale
 │   └── data/ assets/                                          allowed_signers; l'icona
-├── tests/                                                     950 test in 55 moduli
+├── tests/                                                     955 test in 55 moduli
 ├── docs/                                                      CLI_REFERENCE.md, QML_DESKTOP_GUI.md
 ├── tools/                                                     i controlli CI, l'avviatore e generate_app_icon.py
 ├── images/                                                    banner, icona e immagini del README

@@ -1,7 +1,7 @@
 """Put the APK of ARMOR-ANDROID-CONTROL on a phone connected with ``adb``, after checking it.
 
 The updater already knows which version of a project is on GitHub; this is the other half for the phone app: take the APK of a release (or a file given by hand),
-refuse it unless its SHA-256 is the one the release publishes, optionally refuse it unless the certificate it is signed with is one the owner pinned, and only then run
+refuse it unless its SHA-256 is the one the release publishes and it is signed with a certificate trusted for that project (``data/apk_signers.json`` or ``--cert-sha256``), and only then run
 ``adb install -r`` on ONE device that is authorised. Nothing is changed without ``--apply``: the default is a plan that says what would be done.
 
 Every outside thing (the network, ``adb``, ``apksigner``) is reached through a function that is passed in, so the checks run in tests without a phone.
@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 import subprocess
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,17 @@ HEX64 = re.compile(r"\b([0-9a-fA-F]{64})\b")
 SIGNER_DIGEST = re.compile(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]{64,95})")
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
+SIGNERS_FILE = Path(__file__).with_name("data") / "apk_signers.json"
+
+
+def trusted_signers(project: str, path: Path = SIGNERS_FILE) -> tuple[str, ...]:
+    """The certificate fingerprints the APK of a project must be signed with; none when the file does not name the project or cannot be read."""
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8")).get(project, [])
+    except (OSError, ValueError, AttributeError):
+        return ()
+    found = (normalise_fingerprint(str(item)) for item in entries) if isinstance(entries, list) else ()
+    return tuple(item for item in found if re.fullmatch(r"[0-9a-f]{64}", item))
 
 
 @dataclass(frozen=True)
@@ -96,12 +108,31 @@ def release_assets(project: str = DEFAULT_PROJECT, owner: str = OWNER, opener: C
     return str(data.get("tag_name", "")), {str(item["name"]): str(item["browser_download_url"]) for item in data.get("assets", []) if "name" in item and "browser_download_url" in item}
 
 
+def _check_address(address: str) -> None:
+    """Only https, and only GitHub and the hosts it serves downloads from."""
+    parts = urllib.parse.urlsplit(address)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not (host in ("github.com", "api.github.com") or host.endswith(".githubusercontent.com")):
+        raise ValueError(f"only https addresses of GitHub are fetched, not {parts.scheme}://{host}")
+
+
+class _GitHubRedirects(urllib.request.HTTPRedirectHandler):
+    """A redirect is held to the same rule as the first address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_address(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+#: Opens a request under the redirect rule above.
+_open = urllib.request.build_opener(_GitHubRedirects).open
+
+
 def _fetch(address: str) -> bytes:
-    if not address.startswith("https://"):
-        raise ValueError("only https addresses are fetched")
+    _check_address(address)
     request = urllib.request.Request(address, headers={"User-Agent": "armor-updater"})
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:   # noqa: S310 - https only, checked above
+        with _open(request, timeout=30) as answer:   # noqa: S310 - https only, checked above and on every redirect
             data = answer.read(MAX_APK_BYTES + 1)
             declared = str(getattr(answer, "headers", None) and answer.headers.get("Content-Length") or "")
     except http.client.HTTPException as error:
@@ -150,6 +181,8 @@ def install_apk(
     apply: bool = False,
     serial: str = "",
     cert_sha256: str = "",
+    trusted: tuple[str, ...] = (),
+    allow_unpinned: bool = False,
     adb: str = "adb",
     apksigner: str = "",
     run: Runner | None = None,
@@ -168,8 +201,9 @@ def install_apk(
     result.steps.append("the SHA-256 of the APK is the one the release publishes")
 
     pinned = normalise_fingerprint(cert_sha256)
-    if pinned:
-        if not re.fullmatch(r"[0-9a-f]{64}", pinned):
+    wanted_signers = {pinned} if pinned else {normalise_fingerprint(item) for item in trusted}
+    if wanted_signers:
+        if pinned and not re.fullmatch(r"[0-9a-f]{64}", pinned):
             return result.refuse("--cert-sha256 is not a SHA-256 fingerprint")
         tool = apksigner or shutil.which("apksigner") or ""
         if not tool:
@@ -177,9 +211,11 @@ def install_apk(
         verified = execute([tool, "verify", "--print-certs", str(apk)])
         if verified.returncode != 0:
             return result.refuse("apksigner does not accept the signature of the APK")
-        if pinned not in signer_fingerprints(verified.stdout):
+        if not wanted_signers & signer_fingerprints(verified.stdout):
             return result.refuse("the APK is signed with a certificate other than the pinned one: nothing was installed")
         result.steps.append("it is signed with the pinned certificate")
+    elif apply and not allow_unpinned:
+        return result.refuse("no certificate is trusted for this APK: give it with --cert-sha256 (or accept an unverified signer with --allow-unpinned)")
     else:
         result.warnings.append("no certificate was pinned (--cert-sha256): the hash proves the file is the release's, not who signed it")
 

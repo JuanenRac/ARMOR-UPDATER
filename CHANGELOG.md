@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **The phone app is installed only when its signer is trusted:** `android --apply` now needs the certificate of the project (the file of trusted signers, or `--cert-sha256`); the certificate of the published ARMOR app is included, and `--allow-unpinned` is the explicit way to install without that check.
+- Downloads of the APK and of its release accept only https addresses of GitHub, redirects included, and the file is saved under a fixed name.
+
 ### Changed
 
 - The name and e-mail of the author are now in the file headers and at the start of the README.
