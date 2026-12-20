@@ -1,3 +1,5 @@
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 """The model the QML window reads (qt_gui.UpdaterBridge): its properties, the list of projects with their state, the filters, the update profiles, the language, the selection, the refresh and the
 actions (install, update, the batch, restore, clean) with their worker threads run in the calling thread and the network and the installer replaced by stand-ins, and the way the steps of an operation
 are marked. Nothing is read from or written to the home folder of the person who runs the tests; the Qt part is skipped where PySide6 is not installed."""

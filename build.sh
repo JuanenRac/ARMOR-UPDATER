@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 # ARMOR-UPDATER - build.sh
 # Creates/uses its own project-local .venv first, unlike every other
 # A.R.M.O.R. repository's build.sh. Installs the core + dev extras only,

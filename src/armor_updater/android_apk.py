@@ -5,7 +5,7 @@ refuse it unless its SHA-256 is the one the release publishes, optionally refuse
 ``adb install -r`` on ONE device that is authorised. Nothing is changed without ``--apply``: the default is a plan that says what would be done.
 
 Every outside thing (the network, ``adb``, ``apksigner``) is reached through a function that is passed in, so the checks run in tests without a phone.
-Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 """
 from __future__ import annotations
 

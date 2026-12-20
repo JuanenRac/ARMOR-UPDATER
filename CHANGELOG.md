@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The name and e-mail of the author are now in the file headers and at the start of the README.
+
 - The test of a hanging step no longer fails when the ended process disappears while it is being read.
 
 ## [0.2.8] - Workflows without scheduled triggers

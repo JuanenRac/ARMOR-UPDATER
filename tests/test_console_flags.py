@@ -1,3 +1,5 @@
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
 """Every child process of the updater must be started without a console window of its own (the GUI runs under pythonw.exe on Windows)."""
 from __future__ import annotations
 
