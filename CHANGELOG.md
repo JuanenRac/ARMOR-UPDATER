@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.9] - The phone app only from a trusted signer
+
 ### Security
 
 - **The phone app is installed only when its signer is trusted:** `android --apply` now needs the certificate of the project (the file of trusted signers, or `--cert-sha256`); the certificate of the published ARMOR app is included, and `--allow-unpinned` is the explicit way to install without that check.
