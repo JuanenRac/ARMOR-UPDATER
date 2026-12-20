@@ -29,7 +29,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Dependencies-none-2ea44f.svg" alt="Dependencies">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Lingue">
   <img src="https://img.shields.io/badge/Tests-955%20passing-2ea44f.svg" alt="Test">
-  <img src="https://img.shields.io/badge/Version-0.2.8-0f6cbd.svg" alt="Versione">
+  <img src="https://img.shields.io/badge/Version-0.2.9-0f6cbd.svg" alt="Versione">
   <img src="https://img.shields.io/badge/Maturity-established-2EA44F.svg" alt="Maturità">
 </p>
 
@@ -43,7 +43,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Versione | `0.2.8` |
+| Versione | `0.2.9` |
 | Maturità | Consolidato |
 | Ruolo | Strumento desktop che installa e aggiorna la famiglia su un PC, un progetto alla volta |
 | Tecnologia | Python 3.10+, git; PySide6 (Qt Quick) facoltativo |
