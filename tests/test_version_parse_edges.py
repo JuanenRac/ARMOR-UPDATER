@@ -121,3 +121,10 @@ def test_the_manifest_pattern_refuses_what_is_not_exactly_a_version(text):
 def test_the_manifest_pattern_accepts_the_two_shapes(text):
     assert VERSION_RE.fullmatch(text)
     assert str(Version.from_string(text)) == text
+
+
+@pytest.mark.parametrize("text", ["-1.2.3", "+1.2.3", " 1.2.3", "1.2.3 ", "1.2.3\n", "1_0.2.3", "1.2.3.4_5", "\u0661.\u0662.\u0663"])
+def test_a_version_is_only_the_digits_0_to_9_and_dots(text):
+    with pytest.raises(ValueError):
+        Version.from_string(text)
+    assert not VERSION_RE.fullmatch(text)

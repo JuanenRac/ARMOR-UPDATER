@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A version with a sign, spaces, underscores or digits of another script (`-1.2.3`, `1_0.2.3`) is no longer read as a number by the version parser, and the manifest version pattern now accepts only the digits 0 to 9.
 - The `notify` command no longer stops with an error when the status it reads is valid JSON but not an object (`null`, a list, a text) or when its list of projects is empty of objects or missing a name: it says the status could not be read, or leaves out what it cannot list.
 
 ### Tests
