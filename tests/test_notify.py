@@ -118,3 +118,33 @@ def test_send_returns_the_status(topic):
 
 def test_the_word_is_a_command_word():
     assert "notify" in main_module.COMMAND_WORDS
+
+
+def test_the_list_is_cut_exactly_after_the_limit():
+    _title, body = summarize(payload(*["OUTDATED"] * 20))
+    assert len(body.splitlines()) == 20 and "more" not in body
+    _title, body = summarize(payload(*["OUTDATED"] * 21))
+    assert len(body.splitlines()) == 21 and body.splitlines()[-1] == "... and 1 more"
+
+
+def test_a_missing_name_or_version_is_a_question_mark_and_other_states_are_not_listed():
+    data = {"projects": [{"state": "OUTDATED"}, {"name": "A", "state": "OUTDATED", "local_version": "", "github_version": None}, {"name": "B", "state": "outdated"}]}
+    assert summarize(data)[1].splitlines() == ["?: ? -> ?", "A: ? -> ?"]
+
+
+@pytest.mark.parametrize("data", [{"projects": None}, {"projects": []}, {"projects": ["text", 3, None]}])
+def test_a_list_of_projects_that_is_empty_or_not_made_of_objects_is_no_message(data):
+    assert summarize(data) is None
+
+
+@pytest.mark.parametrize("text", ["null", "[]", '"text"', "3"])
+def test_a_status_that_is_json_but_not_an_object_is_exit_2(monkeypatch, capsys, text):
+    monkeypatch.setattr(main_module, "cmd_status", lambda args: print(text) or 0)
+    assert run() == 2
+    assert "could not be read" in capsys.readouterr().err
+
+
+def test_a_connection_that_cannot_be_made_is_exit_2(monkeypatch, capsys):
+    fake_status(monkeypatch, payload("OUTDATED"))
+    assert run("--ntfy-url", "http://127.0.0.1:abc/t") == 2
+    assert "could not be sent" in capsys.readouterr().err
