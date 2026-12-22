@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The READMEs and the repository structure picture state the current number of tests (960).
+
 ### Fixed
 
 - The `notify` command no longer stops with an error when the status it reads is valid JSON but not an object (`null`, a list, a text) or when its list of projects is empty of objects or missing a name: it says the status could not be read, or leaves out what it cannot list.
