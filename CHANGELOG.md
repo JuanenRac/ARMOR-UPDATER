@@ -10,11 +10,13 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A version with a sign, spaces, underscores or digits of another script (`-1.2.3`, `1_0.2.3`) is no longer read as a number by the version parser, and the manifest version pattern now accepts only the digits 0 to 9.
 - The `notify` command no longer stops with an error when the status it reads is valid JSON but not an object (`null`, a list, a text) or when its list of projects is empty of objects or missing a name: it says the status could not be read, or leaves out what it cannot list.
 
 ### Tests
 
 - The limit of the list of the notice (20 and 21 projects), the missing names and versions, the states that are not listed, and a connection that cannot be made.
+- The corners of the version parsing: patterns that match only in part, the build field below and from 0.8.0, ordering and sorting, equal versions, empty or non-numeric parts, and the texts the manifest pattern must refuse.
 
 ## [0.2.9] - The phone app only from a trusted signer
 

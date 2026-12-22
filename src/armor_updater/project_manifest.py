@@ -30,7 +30,7 @@ from typing import Any
 MANIFEST_FILE = "armor.project.json"
 SCHEMA_VERSION = "1.0"
 ECOSYSTEM_ID = "A.R.M.O.R."
-VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:\.\d+)?$")
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$")
 VALID_MATURITY = frozenset({"scaffolding", "functional", "established", "production"})
 
 
