@@ -15,6 +15,7 @@ All notable changes to this project are documented here.
 ### Tests
 
 - The limit of the list of the notice (20 and 21 projects), the missing names and versions, the states that are not listed, and a connection that cannot be made.
+- The corners of the version parsing: patterns that match only in part, the build field below and from 0.8.0, ordering and sorting, equal versions, empty or non-numeric parts, and the texts the manifest pattern must refuse.
 
 ## [0.2.9] - The phone app only from a trusted signer
 
