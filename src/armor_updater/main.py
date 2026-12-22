@@ -281,6 +281,8 @@ def cmd_notify(args: argparse.Namespace) -> int:
     try:
         payload = json.loads(captured.getvalue())
     except ValueError:
+        payload = None
+    if not isinstance(payload, dict):   # not JSON, or JSON that is not an object (null, a list, a text)
         print("The status of the projects could not be read.", file=sys.stderr)
         return 2
     if code != 0 or payload.get("offline"):

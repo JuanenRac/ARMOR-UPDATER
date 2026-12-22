@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `notify` command no longer stops with an error when the status it reads is valid JSON but not an object (`null`, a list, a text) or when its list of projects is empty of objects or missing a name: it says the status could not be read, or leaves out what it cannot list.
+
+### Tests
+
+- The limit of the list of the notice (20 and 21 projects), the missing names and versions, the states that are not listed, and a connection that cannot be made.
+
 ## [0.2.9] - The phone app only from a trusted signer
 
 ### Security

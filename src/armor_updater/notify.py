@@ -23,10 +23,10 @@ SEND_TIMEOUT_S = 10
 
 def summarize(payload: Mapping[str, Any]) -> tuple[str, str] | None:
     """(title, body) for the projects whose state is OUTDATED, or None when there are none."""
-    outdated = [p for p in payload.get("projects", []) if p.get("state") == "OUTDATED"]
+    outdated = [p for p in payload.get("projects") or [] if isinstance(p, dict) and p.get("state") == "OUTDATED"]
     if not outdated:
         return None
-    lines = [f"{p['name']}: {p.get('local_version') or '?'} -> {p.get('github_version') or '?'}" for p in outdated[:MAX_LISTED]]
+    lines = [f"{p.get('name') or '?'}: {p.get('local_version') or '?'} -> {p.get('github_version') or '?'}" for p in outdated[:MAX_LISTED]]
     if len(outdated) > MAX_LISTED:
         lines.append(f"... and {len(outdated) - MAX_LISTED} more")
     title = f"A.R.M.O.R.: {len(outdated)} project{'s' if len(outdated) != 1 else ''} to update"
