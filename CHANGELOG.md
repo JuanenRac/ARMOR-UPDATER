@@ -10,7 +10,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- The READMEs, the repository structure figures and the Project status state the current number of tests (1019).
+- The READMEs, the repository structure figures and the Project status state the current number of tests (1020).
 - **The workflow that fetches the other repositories tries a failed clone again:** up to three attempts with a short wait, so a network hiccup no longer turns the run red.
 - The READMEs and the repository structure picture state the current number of tests (980).
 
