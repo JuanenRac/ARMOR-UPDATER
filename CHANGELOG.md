@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The pictures of the window are taken again:** they showed earlier versions of the projects; they are drawn by the capture tool of the repository over a made-up workspace.
+
 ## [0.3.0] - Stricter version parsing, safer notify command and many more tests
 
 ### Fixed
