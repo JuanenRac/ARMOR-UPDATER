@@ -49,7 +49,7 @@ def _end_tree(process: "subprocess.Popen[Any]") -> None:
 
 
 def _run(
-    cmd: list[str], cwd: Path, *, capture_output: bool = False
+    cmd: list[str], cwd: Path, *, capture_output: bool = False, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     kwargs: dict[str, Any] = {"cwd": str(cwd), "check": False}
     if capture_output:
@@ -60,6 +60,8 @@ def _run(
     if os.name == "nt" and (capture_output or headless()):
         kwargs["creationflags"] = NO_WINDOW
     kwargs.pop("check")
+    if env:
+        kwargs["env"] = {**os.environ, **env}
     if kwargs.pop("capture_output", False):
         kwargs.update({"stdout": subprocess.PIPE, "stderr": subprocess.PIPE})
     typed = None

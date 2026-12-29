@@ -37,14 +37,25 @@ from . import __version__, common_gate, settings
 from .detect import LocalStatus, discover_workspace
 from .updater_core import COMMON_REPO
 from .github_client import MissingTokenError, RemoteStatus, discover_remote_projects, fetch_all
-from .install import backup_summary, install_or_update
+from .install import backup_summary, install_or_update, restore_previous_copy
 from .notify import check_url, send, summarize
+from .releases import RELEASES_DIRECTORY
+from .updater_core import PROFILE
 from .signature import current_policy
 from .toolchain import check_tools, format_findings
 
 
 class WorkspaceUnknown(RuntimeError):
     """The updater cannot tell which folder holds the projects."""
+
+
+def _folder_of_the_projects(checkout: Path) -> Path:
+    """The parent of the checkout; for a checkout that is a release (<workspace>/.armor-updater/releases/<project>/<commit>, where the link of an updated updater leads) the
+    workspace itself."""
+    parents = checkout.parents
+    if len(parents) > 3 and parents[1].name == RELEASES_DIRECTORY and parents[2].name == PROFILE.state_directory:
+        return parents[3]
+    return checkout.parent
 
 
 def default_workspace_root() -> Path:
@@ -57,7 +68,7 @@ def default_workspace_root() -> Path:
     except (OSError, ValueError):
         manifest = {}
     if manifest.get("name") == "ARMOR-UPDATER":
-        return checkout.parent
+        return _folder_of_the_projects(checkout)
     configured = os.environ.get("ARMOR_WORKSPACE")
     if configured and Path(configured).is_dir():
         return Path(configured).resolve()
@@ -381,20 +392,13 @@ def _install_or_update_run(args: argparse.Namespace, *, expect_installed: bool, 
 
 
 def cmd_rollback(args: argparse.Namespace) -> int:
-    """Puts the newest backup of a project back in its place (the checkout that is there becomes the newest backup, so a rollback can itself be undone)."""
-    from .promotion import WorkspaceBusy, WorkspaceLock, recover_interrupted_promotion, rollback
-    workspace_root = _workspace_root(args)
-    try:
-        with WorkspaceLock(workspace_root):
-            for action in recover_interrupted_promotion(workspace_root):
-                print(action)
-            print(rollback(workspace_root, args.project))
-    except WorkspaceBusy as busy:
-        print(str(busy), file=sys.stderr)
+    """Puts the previous version of a project back: the previous release in the releases layout, else the newest backup (the checkout that is there becomes the newest backup, so
+    a rollback can itself be undone)."""
+    result = restore_previous_copy(_workspace_root(args), args.project)
+    if not result.ok:
+        print(result.message, file=sys.stderr)
         return 1
-    except RuntimeError as error:
-        print(str(error), file=sys.stderr)
-        return 1
+    print(result.message)
     return 0
 
 

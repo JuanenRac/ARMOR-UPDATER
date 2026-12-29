@@ -116,6 +116,59 @@ def release_path(workspace_root: Path, project: str, commit: str) -> Path:
     return releases_directory(workspace_root, project) / commit[:12]
 
 
+SET_ASIDE_DIRECTORY = "set-aside"
+
+
+def _building_mark(release: Path) -> Path:
+    return release.with_name(f"{release.name}.building")
+
+
+def finish_release(release: Path) -> None:
+    """The release was built and checked: it may be put in service again by going back."""
+    _building_mark(release).unlink(missing_ok=True)
+
+
+def free_release_folder(workspace_root: Path, project: str, release: Path) -> Path | None:
+    """Frees `release` for a new build and marks it as unfinished (see finish_release). A finished release found there is moved to the set-aside folder, which nothing prunes; the
+    one in service is never touched. Returns where it went, or None when there was nothing to keep."""
+    kept: Path | None = None
+    release.parent.mkdir(parents=True, exist_ok=True)
+    if release.exists():
+        serving = in_service(workspace_root, project)
+        if serving is not None and serving.resolve() == release.resolve():
+            raise RuntimeError(f"{release} is the release in service")
+        if _building_mark(release).exists():
+            _rmtree_best_effort(release)
+        else:
+            aside = state_directory(workspace_root) / SET_ASIDE_DIRECTORY / project
+            aside.mkdir(parents=True, exist_ok=True)
+            kept = aside / release.name
+            number = 2
+            while kept.exists():
+                kept = aside / f"{release.name}-{number}"
+                number += 1
+            release.rename(kept)
+    _building_mark(release).write_text("", encoding="utf-8")
+    return kept
+
+
+def previous_releases(workspace_root: Path, project: str) -> list[Path]:
+    """The finished releases that are not in service, the newest first (empty when the project is not in the releases layout)."""
+    serving = in_service(workspace_root, project)
+    if serving is None:
+        return []
+    return [r for r in list_releases(workspace_root, project) if r.resolve() != serving.resolve() and not _building_mark(r).exists()]
+
+
+def _is_whole(release: Path) -> bool:
+    """Whether the manifest of `release` can be read: a folder left half made is never put in service."""
+    try:
+        document = json.loads((release / _PROFILE.manifest_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and isinstance(document.get("version"), str)
+
+
 def link_target(path: Path) -> Path | None:
     """Where the link at `path` points, or None when `path` is not a link (a real folder, or missing). Works for symbolic links and Windows junctions."""
     try:
@@ -299,7 +352,7 @@ def go_back(workspace_root: Path, project: str) -> str:
     serving = in_service(workspace_root, project)
     if serving is None:
         raise RuntimeError(f"{project} is not in the releases layout")
-    others = [r for r in list_releases(workspace_root, project) if r.resolve() != serving.resolve()]
+    others = [r for r in previous_releases(workspace_root, project) if _is_whole(r)]
     if not others:
         raise RuntimeError(f"{project} has no previous release to go back to")
     switch_link(workspace_root / project, others[0])

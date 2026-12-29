@@ -158,10 +158,51 @@ def _tracked_dirty_paths(path: Path) -> list[str]:
     return paths
 
 
-def _carry_over_local_data(old_path: Path, staging_path: Path, *, progress: ProgressCallback | None = None) -> None:
+def _local_data_files(path: Path) -> dict[str, tuple[int, int]]:
+    """The local data files of `path` that are carried over, each with what tells that it changed (time of the last write and size)."""
+    files: dict[str, tuple[int, int]] = {}
+    for rel_path in _real_untracked_paths(path):
+        if any(part in _NEVER_CARRIED_OVER_DIR_NAMES for part in Path(rel_path).parts):
+            continue
+        try:
+            status = (path / rel_path).stat()
+        except OSError:
+            continue
+        files[rel_path] = (status.st_mtime_ns, status.st_size)
+    return files
+
+
+def refresh_local_data(old_path: Path, staging_path: Path, before: dict[str, tuple[int, int]] | None, *, progress: ProgressCallback | None = None) -> int:
+    """Called right before the candidate is put in service: whatever the installation wrote (or deleted) since `before` was taken - a build can take an hour - is copied again (or
+    deleted), so the new release does not start with old users or settings. Files that did not change are left as the build left them. Returns how many changed."""
+    if before is None:
+        return 0
+    now = _local_data_files(old_path)
+    changed = 0
+    for rel_path, mark in now.items():
+        if before.get(rel_path) == mark or (old_path / rel_path).is_dir():
+            continue
+        destination = staging_path / rel_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        copy2(old_path / rel_path, destination)
+        changed += 1
+    for rel_path in before:
+        if rel_path not in now and not (old_path / rel_path).exists() and (staging_path / rel_path).is_file():
+            (staging_path / rel_path).unlink()
+            changed += 1
+    if changed:
+        _checkpoint(
+            progress, "validation",
+            f"{changed} local data file(s) changed while the candidate was built and were copied again: a program is using {old_path.name}, restart it after the update.",
+        )
+    return changed
+
+
+def _carry_over_local_data(old_path: Path, staging_path: Path, *, progress: ProgressCallback | None = None) -> dict[str, tuple[int, int]]:
     """Copies the untracked/ignored data of `old_path` (a project's own settings, users, database, certificates kept inside its checkout) into `staging_path` before the candidate
     is built or promoted. Anything that has a build-output or environment folder among the components of its path is left out, however deep it is (`app/build`, `.gradle`, a
     nested `node_modules`): a build makes them again, and carrying them over would make the verified build reuse stale artifacts."""
+    before = _local_data_files(old_path)   # taken before copying: a write during the copy is seen by refresh_local_data
     carried = 0
     for rel_path in _real_untracked_paths(old_path):
         if any(part in _NEVER_CARRIED_OVER_DIR_NAMES for part in Path(rel_path).parts):
@@ -181,3 +222,4 @@ def _carry_over_local_data(old_path: Path, staging_path: Path, *, progress: Prog
             progress, "validation",
             f"Carried {carried} local data file(s)/director(y/ies) from the installed checkout into the verified candidate.",
         )
+    return before
