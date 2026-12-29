@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The build scripts find ARMOR-COMMON:** a project built in its staging or release folder is told where the workspace keeps ARMOR-COMMON (`ARMOR_COMMON_DIR`, unless it is already set).
+- **`rollback` works with releases:** the command line now goes back to the previous release, as the restore button does, or to the newest backup.
+- **Updating after going back never deletes a finished release:** the newer release is set aside under `.armor-updater/set-aside/`.
+- **Data saved while the new version was being built is kept:** local files changed during the build are copied again just before the switch.
+- **A half-made release is never put in service:** a release being built is marked until it is finished, and going back skips it.
+- **An updater that updated itself keeps its workspace:** running from a release folder it still looks for the projects in the workspace.
+
 - **Tried on the bench:** the updater has been used; the README and the manifest say so.
 - **The pictures of the window are taken again:** they showed earlier versions of the projects; they are drawn by the capture tool of the repository over a made-up workspace.
 

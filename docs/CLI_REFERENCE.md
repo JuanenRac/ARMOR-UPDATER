@@ -220,6 +220,7 @@ the older layout, in which the project is a plain checkout built in a staging fo
 layout is used by itself. In the releases layout the project folder is a link (a symbolic link, a junction on Windows) to `<workspace>/.armor-updater/releases/<project>/<commit>/`. The candidate
 is cloned and built in that final folder, so a virtual environment or an editable install is never made in one place and moved to another, and it is put in service by switching the
 link. The previous release stays untouched; `rollback` (and the restore button) switch the link back; the newest three releases are kept, never the one in service.
+A release whose build was not finished is never put back. A finished release in the way of a new build is moved to `<workspace>/.armor-updater/set-aside/<project>/`, where nothing is pruned.
 
 **Migration.** The first update of a project that is a real checkout (ARMOR-UPDATER included) migrates it: a git bundle with its whole history is written to
 `<workspace>/.armor-updater/layout-backups/<project>/` first (no backup, no move), then the checkout is moved to its own release folder and kept there, and the new release is linked
@@ -280,7 +281,7 @@ whether the process lives or not.
 
 ### `rollback <PROJECT-NAME> [--workspace PATH]`
 
-Puts the newest backup of the project back in its place. The checkout that was there becomes the newest backup, so a rollback can itself be undone with another `rollback`.
+Goes back to the previous version of the project: the previous release in the releases layout, the newest backup otherwise. What was in service is kept, so a rollback can itself be undone with another `rollback`.
 
 ### `backups [PROJECT-NAME] [--workspace PATH] [--prune N]`
 

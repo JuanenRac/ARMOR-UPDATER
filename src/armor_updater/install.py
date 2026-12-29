@@ -59,12 +59,13 @@ from .staging import (
     ProgressCallback,
     _carry_over_local_data,
     _checkpoint,
+    refresh_local_data,
     _rmtree_best_effort,
     _tracked_dirty_paths,
     forget_build_trees,
     remove_generated_environments,
 )
-from .releases import chosen_layout, activate as activate_release, go_back, heal_link, in_service, prune_releases, release_path, revert_to, verify_in_service, wants_releases, DEFAULT_KEEP_RELEASES
+from .releases import chosen_layout, activate as activate_release, finish_release, free_release_folder, previous_releases, go_back, heal_link, in_service, prune_releases, release_path, revert_to, verify_in_service, wants_releases, DEFAULT_KEEP_RELEASES, RELEASES_DIRECTORY
 from .release_registry import registry_refusal
 from .signature import CHANNEL_RELEASE, current_policy, latest_signed_release, unsigned_reason, verify_range, verify_revision
 
@@ -177,6 +178,17 @@ def _version_tuple(manifest: ProjectManifest) -> tuple[int, int, int, int]:
 
 
 
+def _script_environment(path: Path) -> dict[str, dict[str, str]]:
+    """The keyword arguments for `_run` of a script of the project at `path`. Every launcher looks for ARMOR-COMMON next to its own folder, which is not where it is while the folder
+    is a release or a staging clone inside the workspace: ARMOR_COMMON_DIR tells it. A value the person set wins."""
+    if os.environ.get("ARMOR_COMMON_DIR"):
+        return {}
+    for folder in path.absolute().parents:
+        if (folder / COMMON_PROJECT).is_dir():
+            return {"env": {"ARMOR_COMMON_DIR": str(folder / COMMON_PROJECT)}}
+    return {}
+
+
 def _rebuild_environment(path: Path, progress: ProgressCallback | None) -> InstallResult:
     """Makes the virtual environment again in the final place (the project's own build.sh/.bat is the script that makes it)."""
     name = BUILD_SCRIPT_WINDOWS if os.name == "nt" else BUILD_SCRIPT_POSIX
@@ -185,7 +197,7 @@ def _rebuild_environment(path: Path, progress: ProgressCallback | None) -> Insta
         return InstallResult(True, f"no {name} to make the environment of {path.name} again; run its own set-up once")
     _checkpoint(progress, "build", f"Making the environment of {path.name} again in its final place with {name}.")
     cmd = ["cmd", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
-    result = _run(cmd, cwd=path, capture_output=progress is not None)
+    result = _run(cmd, cwd=path, capture_output=progress is not None, **_script_environment(path))
     if result.returncode != 0:
         return InstallResult(False, f"{name} exited with code {result.returncode}: run it again in {path} to make the environment", _command_output(result))
     return InstallResult(True, f"{name} made the environment again", _command_output(result))
@@ -276,6 +288,18 @@ def _activate_release(entry: ProjectEntry, workspace_root: Path, path: Path, new
     return (previous,)
 
 
+def _free_release_folder(entry: ProjectEntry, workspace_root: Path, release: Path, progress: ProgressCallback | None) -> InstallResult | None:
+    """Makes room for a release at `release` without ever deleting a finished one (it can hold the only copy of what was saved while it was in service, for example after going
+    back to an older version): it is set aside. A leftover of a build that did not finish is removed. None when the folder is free."""
+    try:
+        kept = free_release_folder(workspace_root, entry.name, release)
+    except (OSError, RuntimeError) as exc:
+        return InstallResult(False, f"could not prepare the release folder ({exc}); nothing was changed")
+    if kept is not None:
+        _checkpoint(progress, "source", f"A release of this commit was already on disk; it is kept, with its data, in {kept}")
+    return None
+
+
 def _check_after_switch(entry: ProjectEntry, workspace_root: Path, path: Path, new_release: Path, commit: str, previous: Path | None, progress: ProgressCallback | None) -> InstallResult | None:
     """The check right after a link was switched (see releases.verify_in_service). When it finds a problem the link goes back by itself to what it was - nobody has to notice and ask for
     it - and the result says so. None when all is well."""
@@ -299,8 +323,9 @@ def _update_as_release(
     """The update of a project in the releases layout: the candidate is cloned and built in its own release folder (its final place) and the link is switched to it only when the
     build passed. Any failure removes only that new folder."""
     new_release = release_path(workspace_root, entry.name, candidate_sha)
-    _rmtree_best_effort(new_release)   # a leftover of an earlier attempt at the same commit
-    new_release.parent.mkdir(parents=True, exist_ok=True)
+    refused_folder = _free_release_folder(entry, workspace_root, new_release, progress)
+    if refused_folder is not None:
+        return refused_folder
     _checkpoint(progress, "source", "Cloning the installed release into its own release folder for verification.")
     capture = progress is not None
     steps = (
@@ -313,7 +338,7 @@ def _update_as_release(
             _rmtree_best_effort(new_release)
             return InstallResult(False, f"{what} (exit {result.returncode}); {path} was not modified", _command_output(result))
     try:
-        _carry_over_local_data(path, new_release, progress=progress)
+        data_before = _carry_over_local_data(path, new_release, progress=progress)
     except DirtyCheckError as exc:
         _rmtree_best_effort(new_release)
         return InstallResult(False, f"{exc}; {path} was not modified")
@@ -326,6 +351,12 @@ def _update_as_release(
     if not build_result.ok:
         _rmtree_best_effort(new_release)
         return InstallResult(False, f"candidate build failed - {path} was left completely untouched and remains the operative installation: {build_result.message}", build_result.output)
+    try:
+        refresh_local_data(path, new_release, data_before, progress=progress)
+    except (OSError, DirtyCheckError) as exc:
+        _rmtree_best_effort(new_release)
+        return InstallResult(False, f"could not copy the local data again ({exc}); {path} was not modified")
+    finish_release(new_release)
     promoted = _activate_release(entry, workspace_root, path, new_release, progress, migrating=migrating)
     if isinstance(promoted, InstallResult):
         return promoted
@@ -400,8 +431,10 @@ def clone_or_pull(
         release_mode = verify_build and wants_releases(entry.name, workspace_root)
         if release_mode:   # the releases layout builds in the folder the project will stay in, so nothing has to be made again afterwards
             final = release_path(workspace_root, entry.name, _rev_parse(staging_path, "HEAD") or uuid4().hex)
-            _rmtree_best_effort(final)
-            final.parent.mkdir(parents=True, exist_ok=True)
+            refused_folder = _free_release_folder(entry, workspace_root, final, progress)
+            if refused_folder is not None:
+                _rmtree_best_effort(staging_path)
+                return refused_folder
             try:
                 staging_path.rename(final)
             except OSError as exc:
@@ -422,6 +455,7 @@ def clone_or_pull(
             _rmtree_best_effort(staging_path)
             return InstallResult(False, f"{path} appeared while cloning - not replacing it")
         if release_mode:
+            finish_release(staging_path)
             promoted = _activate_release(entry, workspace_root, path, staging_path, progress)
             if not isinstance(promoted, InstallResult):
                 refusal = _check_after_switch(entry, workspace_root, path, staging_path, _rev_parse(staging_path, "HEAD") or "", promoted[0], progress)
@@ -556,7 +590,7 @@ def clone_or_pull(
         )
 
     try:
-        _carry_over_local_data(path, staging_path, progress=progress)
+        data_before = _carry_over_local_data(path, staging_path, progress=progress)
     except DirtyCheckError as exc:
         _rmtree_best_effort(staging_path)
         return InstallResult(False, f"{exc}; {path} was not modified")
@@ -583,6 +617,11 @@ def clone_or_pull(
 
     forget_build_trees(staging_path)
     environment_removed = remove_generated_environments(staging_path)
+    try:
+        refresh_local_data(path, staging_path, data_before, progress=progress)
+    except (OSError, DirtyCheckError) as exc:
+        _rmtree_best_effort(staging_path)
+        return InstallResult(False, f"could not copy the local data again ({exc}); {path} was not modified")
     promoted = _promote(entry, workspace_root, path, staging_path, candidate_sha, progress)
     if isinstance(promoted, InstallResult):
         return promoted
@@ -622,7 +661,7 @@ def _run_build_script_at(path: Path, *, progress: ProgressCallback | None = None
 
     cmd = ["cmd", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
     _checkpoint(progress, "build", f"Running {script.name}; this never increments the project version.")
-    result = _run(cmd, cwd=path, capture_output=progress is not None)
+    result = _run(cmd, cwd=path, capture_output=progress is not None, **_script_environment(path))
     if result.returncode != 0:
         return InstallResult(
             False,
@@ -705,10 +744,11 @@ def backup_summary(workspace_root: Path, project: str | None = None) -> tuple[in
     if project is not None:
         names = [project]
     else:
-        names = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+        releases_root = state_directory(workspace_root) / RELEASES_DIRECTORY
+        names = sorted({p.name for top in (root, releases_root) if top.is_dir() for p in top.iterdir() if p.is_dir()})
     count = size = 0
     for name in names:
-        for backup in list_backups(workspace_root, name):
+        for backup in list_backups(workspace_root, name) + previous_releases(workspace_root, name):
             count += 1
             size += disk_used(backup)
     return count, size
@@ -746,9 +786,13 @@ def clean_previous_copies(workspace_root: Path, project: str, keep: int = 0) -> 
         with WorkspaceLock(workspace_root):
             freed = 0
             doomed = list_backups(workspace_root, project)[max(0, keep):]
-            for old in doomed:
+            old_releases = previous_releases(workspace_root, project)[max(0, keep):]
+            for old in doomed + old_releases:
                 freed += disk_used(old)
             removed = prune_backups(workspace_root, project, keep)
+            for old in old_releases:
+                _rmtree_best_effort(old)
+            removed = removed + old_releases
             megabytes = f"{freed / 1024 / 1024:.1f}"
             return InstallResult(True, f"{project}: {len(removed)} previous copy(ies) deleted, {megabytes} MB freed", code="cleaned",
                                  params={"project": project, "count": str(len(removed)), "size": megabytes})
