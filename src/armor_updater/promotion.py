@@ -274,7 +274,7 @@ def disk_used(path: Path) -> int:
 def rollback(workspace_root: Path, project: str) -> str:
     """Puts the newest backup of `project` back in its place. The checkout that was there is kept as the newest backup (so a rollback can itself be undone). Returns what it did;
     raises RuntimeError when there is nothing to restore."""
-    backups = [b for b in list_backups(workspace_root, project) if any(entry.name != ".git" for entry in b.iterdir())]   # a half-deleted copy (only .git left) is never put in service
+    backups = [b for b in list_backups(workspace_root, project) if [entry.name for entry in b.iterdir()] != [".git"]]   # a half-deleted copy (only .git left) is never put in service
     if not backups:
         raise RuntimeError(f"{project} has no backup to go back to")
     path = workspace_root / project

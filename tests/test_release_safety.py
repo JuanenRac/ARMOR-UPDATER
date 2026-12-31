@@ -183,8 +183,8 @@ def test_a_copy_that_could_not_be_deleted_is_not_counted_nor_put_back(tmp_path, 
         promotion.rollback(tmp_path, "ARMOR-X")
 
 
-def test_a_tag_that_is_not_signed_with_ssh_is_never_verified(tmp_path, monkeypatch):
-    bodies = {"ssh": "tag v1\n\n-----BEGIN SSH SIGNATURE-----\nx\n", "pgp": "tag v1\n\n-----BEGIN PGP SIGNATURE-----\nx\n", "none": "tag v1\n"}
+def test_a_tag_signed_another_way_than_ssh_is_never_verified(tmp_path, monkeypatch):
+    bodies = {"ssh": "tag v1\n\n-----BEGIN SSH SIGNATURE-----\nx\n", "pgp": "tag v1\n\n-----BEGIN PGP SIGNATURE-----\nx\n", "x509": "tag v1\n\n-----BEGIN SIGNED MESSAGE-----\nx\n"}
     for kind, body in bodies.items():
         monkeypatch.setattr(signature, "_git_text", lambda *_args, text=body: (0, text))
-        assert signature.tag_is_ssh_signed(tmp_path, "refs/tags/v1") is (kind == "ssh"), kind
+        assert signature.tag_signed_another_way(tmp_path, "refs/tags/v1") is (kind != "ssh"), kind
