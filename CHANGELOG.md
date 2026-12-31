@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- README: the test count is the 1039 the runner collects.
+
 ### Changed
 
 - The test counts and figures of the README match what runs now.
