@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- **`backups` and `rollback` take a project name only:** a path such as `..` is refused, so pruning can no longer delete the releases or anything outside the folder of one project.
+
 - **The build scripts find ARMOR-COMMON:** a project built in its staging or release folder is told where the workspace keeps ARMOR-COMMON (`ARMOR_COMMON_DIR`, unless it is already set).
 - **`rollback` works with releases:** the command line now goes back to the previous release, as the restore button does, or to the newest backup.
 - **Updating after going back never deletes a finished release:** the newer release is set aside under `.armor-updater/set-aside/`.

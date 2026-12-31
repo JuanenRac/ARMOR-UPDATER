@@ -31,7 +31,7 @@ import subprocess
 from pathlib import Path
 
 from .console_flags import NO_WINDOW
-from .promotion import Promotion, state_directory
+from .promotion import Promotion, plain_project_name, state_directory
 from .settings import load_settings
 from .staging import _rmtree_best_effort
 from .updater_core import PROFILE as _PROFILE
@@ -109,6 +109,7 @@ def backup_history(workspace_root: Path, project: str, path: Path) -> Path | Non
 
 
 def releases_directory(workspace_root: Path, project: str) -> Path:
+    plain_project_name(project)
     return state_directory(workspace_root) / RELEASES_DIRECTORY / project
 
 
