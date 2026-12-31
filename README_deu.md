@@ -223,7 +223,7 @@ ARMOR-UPDATER/
 │   ├── i18n.py i18n_pt.py i18n_recovery.py result_text.py     die acht Sprachen
 │   ├── gui.py qt_gui.py qml/                                  das optionale Qt-Quick-Fenster
 │   └── data/ assets/                                          allowed_signers; das Symbol
-├── tests/                                                     1034 Tests in 56 Modulen
+├── tests/                                                     1034 Tests in 57 Modulen
 ├── docs/                                                      CLI_REFERENCE.md, QML_DESKTOP_GUI.md
 ├── tools/                                                     die gemeinsamen CI-Prüfungen, der Starter und generate_app_icon.py
 ├── images/                                                    Banner, Symbol und die Bilder des READMEs
