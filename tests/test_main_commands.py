@@ -297,3 +297,22 @@ def test_the_version_is_printed_and_ends_the_program(monkeypatch, capsys):
         main_module.main()
     assert caught.value.code == 0
     assert capsys.readouterr().out.startswith("armor-updater ")
+
+
+@pytest.mark.parametrize("name", ["..", ".", "../releases", "a/b", "a\\b"])
+def test_backups_refuses_a_path_instead_of_a_project_name(tmp_path, capsys, name):
+    make_backup(tmp_path, "ARMOR-ONE", "one")
+    release = tmp_path / ".armor-updater" / "releases" / "ARMOR-ONE" / "abc"
+    release.mkdir(parents=True)
+    assert run(["backups", name, "--prune", "0", "--workspace", str(tmp_path)]) == 1
+    assert "not a project name" in capsys.readouterr().err
+    assert release.is_dir()
+    from armor_updater.promotion import list_backups
+    assert len(list_backups(tmp_path, "ARMOR-ONE")) == 1
+
+
+def test_rollback_refuses_a_path_instead_of_a_project_name(tmp_path, capsys):
+    make_backup(tmp_path, "ARMOR-ONE", "one")
+    assert run(["rollback", "..", "--workspace", str(tmp_path)]) == 1
+    assert "not a project name" in capsys.readouterr().err
+    assert (tmp_path / ".armor-updater" / "backups" / "ARMOR-ONE").is_dir()

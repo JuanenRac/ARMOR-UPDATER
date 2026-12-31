@@ -16,6 +16,7 @@ from .updater_core import PROFILE as _PROFILE
 
 import json
 import os
+import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -213,7 +214,18 @@ def recover_interrupted_promotion(workspace_root: Path) -> list[str]:
 
 # ---- the backups ----------------------------------------------------------------------------------------------------------------------------------
 
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def plain_project_name(project: str) -> str:
+    """`project` as given when it is the name of a folder and nothing else. A path (`..`, `a/b`, `C:\\x`) raises ValueError: what is kept or deleted under a project's name must stay inside its own folder."""
+    if not isinstance(project, str) or not _PLAIN_NAME.fullmatch(project):
+        raise ValueError(f"not a project name: {project!r}")
+    return project
+
+
 def backups_directory(workspace_root: Path, project: str) -> Path:
+    plain_project_name(project)
     return state_directory(workspace_root) / BACKUPS_DIRECTORY / project
 
 

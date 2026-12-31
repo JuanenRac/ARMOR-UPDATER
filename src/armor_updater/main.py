@@ -438,7 +438,13 @@ def cmd_android(args: argparse.Namespace) -> int:
 
 def cmd_backups(args: argparse.Namespace) -> int:
     """Lists the backups of the replaced checkouts (with the disk each takes) and, with --prune N, keeps only the newest N of every project."""
-    from .promotion import BACKUPS_DIRECTORY, WorkspaceBusy, WorkspaceLock, disk_used, list_backups, prune_backups, state_directory
+    from .promotion import BACKUPS_DIRECTORY, WorkspaceBusy, WorkspaceLock, disk_used, list_backups, plain_project_name, prune_backups, state_directory
+    if args.project:
+        try:
+            plain_project_name(args.project)
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return 1
     workspace_root = _workspace_root(args)
     root = state_directory(workspace_root) / BACKUPS_DIRECTORY
     projects = [args.project] if args.project else sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
