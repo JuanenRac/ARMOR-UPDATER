@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.1] - Safer rollback and release switching
+
 ### Fixed
 
 - **`backups` and `rollback` take a project name only:** a path such as `..` is refused, so pruning can no longer delete the releases or anything outside the folder of one project.
@@ -11,14 +13,12 @@ All notable changes to this project are documented here.
 - **A switch that fails half way leaves the project as it was,** and a link waiting for a folder that is gone is not put in place.
 - **A backup that could not be deleted is not counted as deleted,** and a half-deleted one is never restored.
 - **Only SSH-signed release tags are verified;** a tag signed any other way is refused.
-
 - **The build scripts find ARMOR-COMMON:** a project built in its staging or release folder is told where the workspace keeps ARMOR-COMMON (`ARMOR_COMMON_DIR`, unless it is already set).
 - **`rollback` works with releases:** the command line now goes back to the previous release, as the restore button does, or to the newest backup.
 - **Updating after going back never deletes a finished release:** the newer release is set aside under `.armor-updater/set-aside/`.
 - **Data saved while the new version was being built is kept:** local files changed during the build are copied again just before the switch.
 - **A half-made release is never put in service:** a release being built is marked until it is finished, and going back skips it.
 - **An updater that updated itself keeps its workspace:** running from a release folder it still looks for the projects in the workspace.
-
 - **Tried on the bench:** the updater has been used; the README and the manifest say so.
 - **The pictures of the window are taken again:** they showed earlier versions of the projects; they are drawn by the capture tool of the repository over a made-up workspace.
 
