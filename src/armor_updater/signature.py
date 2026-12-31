@@ -265,6 +265,9 @@ def signed_tag_refusal(repo: Path, revision: str, policy: SignaturePolicy) -> st
         if code != 0 or kind != "tag":
             last = f"tag {tag} is lightweight (not annotated and signed)"
             continue
+        if not tag_is_ssh_signed(repo, ref):
+            last = f"tag {tag} is not signed by a trusted key (not an SSH signature)"
+            continue
         code, detail = _git_text(repo, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={signers}", "verify-tag", ref)
         if code == 0:
             named = tag_name_refusal(repo, tag)
@@ -274,6 +277,13 @@ def signed_tag_refusal(repo: Path, revision: str, policy: SignaturePolicy) -> st
             continue
         last = f"tag {tag} is not signed by a trusted key" + (f" ({detail.splitlines()[-1]})" if detail else "")
     return f"signed-tags mode: {last}"
+
+
+def tag_is_ssh_signed(repo: Path, ref: str) -> bool:
+    """Whether the annotated tag carries an SSH signature and no other kind. `gpg.format=ssh` does not limit what git verifies: a PGP tag would be checked against the keyring of this
+    computer instead of the pinned signers."""
+    code, body = _git_text(repo, "cat-file", "tag", ref)
+    return code == 0 and "-----BEGIN SSH SIGNATURE-----" in body and "-----BEGIN PGP" not in body
 
 
 def release_tags(repo: Path) -> list[tuple[tuple[int, ...], str]]:
@@ -303,6 +313,9 @@ def latest_signed_release(repo: Path, policy: SignaturePolicy) -> tuple[str | No
         code, kind = _git_text(repo, "cat-file", "-t", ref)
         if code != 0 or kind != "tag":
             skipped = skipped or f"{tag} is lightweight (not an annotated, signed tag)"
+            continue
+        if not tag_is_ssh_signed(repo, ref):
+            skipped = skipped or f"{tag} is not signed by a trusted key (not an SSH signature)"
             continue
         code, detail = _git_text(repo, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={signers}", "verify-tag", ref)
         if code != 0:

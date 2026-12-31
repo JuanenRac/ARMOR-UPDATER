@@ -12,6 +12,7 @@
   the newest few kept and the rest deleted, and a way to put the newest one back (`rollback`).
 """
 from __future__ import annotations
+from .staging import _rmtree_best_effort
 from .updater_core import PROFILE as _PROFILE
 
 import json
@@ -251,10 +252,11 @@ def list_backups(workspace_root: Path, project: str) -> list[Path]:
 def prune_backups(workspace_root: Path, project: str, keep: int = DEFAULT_KEEP, *, remover: Callable[[Path], None] | None = None) -> list[Path]:
     """Deletes all but the newest `keep` backups of a project; returns the ones deleted."""
     removed: list[Path] = []
-    remove = remover or (lambda p: shutil.rmtree(p, ignore_errors=True))
+    remove = remover or _rmtree_best_effort   # git leaves read-only files that Windows refuses to delete as they are
     for old in list_backups(workspace_root, project)[max(0, keep):]:
         remove(old)
-        removed.append(old)
+        if not old.exists():   # only what is really gone is counted as deleted
+            removed.append(old)
     return removed
 
 
@@ -272,7 +274,7 @@ def disk_used(path: Path) -> int:
 def rollback(workspace_root: Path, project: str) -> str:
     """Puts the newest backup of `project` back in its place. The checkout that was there is kept as the newest backup (so a rollback can itself be undone). Returns what it did;
     raises RuntimeError when there is nothing to restore."""
-    backups = list_backups(workspace_root, project)
+    backups = [b for b in list_backups(workspace_root, project) if any(entry.name != ".git" for entry in b.iterdir())]   # a half-deleted copy (only .git left) is never put in service
     if not backups:
         raise RuntimeError(f"{project} has no backup to go back to")
     path = workspace_root / project

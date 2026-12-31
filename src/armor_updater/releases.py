@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 from .console_flags import NO_WINDOW
@@ -149,6 +150,7 @@ def free_release_folder(workspace_root: Path, project: str, release: Path) -> Pa
                 kept = aside / f"{release.name}-{number}"
                 number += 1
             release.rename(kept)
+    _retired_mark(release).unlink(missing_ok=True)
     _building_mark(release).write_text("", encoding="utf-8")
     return kept
 
@@ -201,6 +203,11 @@ def _remove_link(link: Path) -> None:
         link.unlink()
 
 
+def _retired_mark(release: Path) -> Path:
+    """Beside a release the person went back from: it is the last one `go_back` offers again and the first one cleaning deletes."""
+    return release.with_name(f"{release.name}.retired")
+
+
 def switch_link(link: Path, target: Path) -> None:
     """Points the existing link `link` at `target`. A new link is made beside it first; on POSIX the switch is one atomic rename, on Windows the old junction is removed and the new
     one renamed in its place (a window of two operations; the next run finishes it, see `heal_link`)."""
@@ -209,8 +216,19 @@ def switch_link(link: Path, target: Path) -> None:
         _remove_link(fresh)
     make_link(fresh, target)
     if os.name == "nt":
+        before = link_target(link)
         _remove_link(link)
-        os.rename(fresh, link)
+        for attempt in range(3):
+            try:
+                os.rename(fresh, link)
+                return
+            except OSError:
+                if attempt == 2:   # the project never stays without its folder: the link goes back to what it was
+                    if before is not None:
+                        make_link(link, before)
+                    _remove_link(fresh)
+                    raise
+                time.sleep(0.2)
     else:
         os.replace(fresh, link)
 
@@ -221,7 +239,8 @@ def heal_link(workspace_root: Path) -> list[str]:
     for fresh in workspace_root.glob(".*.link-new"):
         name = fresh.name[1:-len(".link-new")]
         link = workspace_root / name
-        if link_target(fresh) is not None and not link.exists() and link_target(link) is None:
+        target = link_target(fresh)
+        if target is not None and target.is_dir() and not link.exists() and link_target(link) is None:
             try:
                 os.rename(fresh, link)
                 actions.append(f"{name}: an interrupted switch of the release in service was finished")
@@ -235,7 +254,8 @@ def list_releases(workspace_root: Path, project: str) -> list[Path]:
     directory = releases_directory(workspace_root, project)
     if not directory.is_dir():
         return []
-    return sorted((p for p in directory.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+    newest = sorted((p for p in directory.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+    return sorted(newest, key=lambda p: _retired_mark(p).exists())   # the ones the person went back from come last
 
 
 def in_service(workspace_root: Path, project: str) -> Path | None:
@@ -357,4 +377,6 @@ def go_back(workspace_root: Path, project: str) -> str:
     if not others:
         raise RuntimeError(f"{project} has no previous release to go back to")
     switch_link(workspace_root / project, others[0])
+    _retired_mark(others[0]).unlink(missing_ok=True)
+    _retired_mark(serving).write_text("", encoding="utf-8")
     return f"{project}: the release {others[0].name} is back in service (the one it replaces, {serving.name}, is kept)"

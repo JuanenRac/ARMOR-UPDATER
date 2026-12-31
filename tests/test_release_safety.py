@@ -10,7 +10,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from armor_updater import install, main, releases
+import pytest
+
+from armor_updater import install, main, promotion, releases, signature
 from armor_updater.install import backup_summary, clean_previous_copies, clone_or_pull
 from test_install import entry, git
 from test_releases import _head, _push, _remote, releases_layout  # noqa: F401 - the fixture
@@ -118,3 +120,71 @@ def test_an_updater_that_updated_itself_keeps_working_on_the_same_folder(tmp_pat
     release = tmp_path / ".armor-updater" / "releases" / "ARMOR-UPDATER" / "0123456789ab"
     assert main._folder_of_the_projects(release) == tmp_path
     assert main._folder_of_the_projects(tmp_path / "ARMOR-UPDATER") == tmp_path
+
+
+def _release(workspace: Path, name: str, when: int) -> Path:
+    folder = releases.releases_directory(workspace, "ARMOR-X") / name
+    folder.mkdir(parents=True)
+    (folder / "armor.project.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+    os.utime(folder, (when, when))
+    return folder
+
+
+def test_going_back_never_returns_to_a_release_already_given_up(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    link = workspace / "ARMOR-X"
+    good, bad = _release(workspace, "a", 1000), _release(workspace, "b", 2000)
+    releases.make_link(link, bad)
+    releases.go_back(workspace, "ARMOR-X")          # b is bad: back to a
+    newer = _release(workspace, "c", 3000)
+    releases.switch_link(link, newer)
+    releases.go_back(workspace, "ARMOR-X")
+    assert releases.in_service(workspace, "ARMOR-X").resolve() == good.resolve()
+    assert releases.list_releases(workspace, "ARMOR-X")[-1] == bad     # and cleaning deletes it first
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the switch of a junction takes two steps only on Windows")
+def test_a_switch_that_fails_half_way_leaves_the_project_as_it_was(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    link = workspace / "ARMOR-X"
+    old, new = _release(workspace, "a", 1000), _release(workspace, "b", 2000)
+    releases.make_link(link, old)
+    real = os.rename
+
+    def refuse(source, target):
+        if str(source).endswith(".link-new"):
+            raise PermissionError("in use")
+        real(source, target)
+
+    monkeypatch.setattr(os, "rename", refuse)
+    with pytest.raises(OSError):
+        releases.switch_link(link, new)
+    assert releases.in_service(workspace, "ARMOR-X").resolve() == old.resolve()
+
+
+def test_a_link_waiting_for_a_folder_that_is_gone_is_not_put_in_place(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    gone = _release(workspace, "a", 1000)
+    releases.make_link(workspace / ".ARMOR-X.link-new", gone)
+    (gone / "armor.project.json").unlink()
+    gone.rmdir()
+    assert releases.heal_link(workspace) == []
+    assert releases.link_target(workspace / "ARMOR-X") is None
+
+
+def test_a_copy_that_could_not_be_deleted_is_not_counted_nor_put_back(tmp_path, monkeypatch):
+    copies = promotion.backups_directory(tmp_path, "ARMOR-X")
+    (copies / "20260101-000000-half" / ".git").mkdir(parents=True)     # what a half deletion leaves
+    assert promotion.prune_backups(tmp_path, "ARMOR-X", 0, remover=lambda _path: None) == []
+    with pytest.raises(RuntimeError):
+        promotion.rollback(tmp_path, "ARMOR-X")
+
+
+def test_a_tag_that_is_not_signed_with_ssh_is_never_verified(tmp_path, monkeypatch):
+    bodies = {"ssh": "tag v1\n\n-----BEGIN SSH SIGNATURE-----\nx\n", "pgp": "tag v1\n\n-----BEGIN PGP SIGNATURE-----\nx\n", "none": "tag v1\n"}
+    for kind, body in bodies.items():
+        monkeypatch.setattr(signature, "_git_text", lambda *_args, text=body: (0, text))
+        assert signature.tag_is_ssh_signed(tmp_path, "refs/tags/v1") is (kind == "ssh"), kind
