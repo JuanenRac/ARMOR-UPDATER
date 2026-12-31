@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The test counts and figures of the README match what runs now.
+
 ## [0.3.1] - Safer rollback and release switching
 
 ### Fixed
