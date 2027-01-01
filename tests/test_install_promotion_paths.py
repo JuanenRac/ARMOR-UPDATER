@@ -136,7 +136,7 @@ def test_the_build_script_makes_the_environment_and_its_failure_is_reported(tmp_
 
     assert done.ok is ok
     assert seen["cwd"] == project and seen["capture"] is True, "a window that shows progress also gets the output"
-    assert str(script) in seen["command"]
+    assert seen["command"] == install._script_command(script), "on Windows by name, in its own folder"
     assert steps and steps[0][0] == "build"
     if not ok:
         assert "exited with code 3" in done.message

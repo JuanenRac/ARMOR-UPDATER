@@ -27,13 +27,18 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
 import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
-from . import __version__, common_gate, settings
+from . import __version__, common_gate, services, settings
+from .git_ops import _run
+from .project_manifest import ManifestValidationError, parse_manifest
+from .registry import entry_from_manifest
 from .detect import LocalStatus, discover_workspace
 from .updater_core import COMMON_REPO
 from .github_client import MissingTokenError, RemoteStatus, discover_remote_projects, fetch_all
@@ -43,6 +48,10 @@ from .releases import RELEASES_DIRECTORY
 from .updater_core import PROFILE
 from .signature import current_policy
 from .toolchain import check_tools, format_findings
+
+
+#: What `launch_qt_gui` returns when the QML of the window does not load.
+QML_NOT_LOADED = 3
 
 
 class WorkspaceUnknown(RuntimeError):
@@ -108,6 +117,24 @@ def _state_label(local: LocalStatus, remote: RemoteStatus | None) -> str:
     return "up to date"
 
 
+def _local_commit(path: Path) -> str | None:
+    """The commit checked out in `path`, read from its git folder without starting git."""
+    try:
+        head = (path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref: "):
+            return head
+        name = head[5:]
+        ref = path / ".git" / name
+        if ref.is_file():
+            return ref.read_text(encoding="utf-8").strip()
+        for line in (path / ".git" / "packed-refs").read_text(encoding="utf-8").splitlines():
+            if line.endswith(" " + name):
+                return line.split()[0]
+    except OSError:
+        pass
+    return None
+
+
 def _workspace_root(args: argparse.Namespace) -> Path:
     return Path(args.workspace).resolve() if args.workspace else default_workspace_root()
 
@@ -127,6 +154,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     # stdout print in this function is now gated on `not args.json`;
     # informational GitHub-check messages already went to stderr, so
     # those needed no change.
+    github_failed = False
     if not args.json:
         print(f"Workspace root: {workspace_root}")
     local_discovery = discover_workspace(workspace_root)
@@ -141,12 +169,14 @@ def cmd_status(args: argparse.Namespace) -> int:
             for error in remote_discovery.errors:
                 print(f"WARNING: {error}", file=sys.stderr)
         except MissingTokenError as exc:
+            github_failed = True
             # Every A.R.M.O.R. repository is public, so discover_remote_projects()
             # never raises this by default - it only fires for a private fork
             # that opted into requiring a token. Report local-only state
             # instead of crashing either way.
             print(f"WARNING: {exc}", file=sys.stderr)
         except RuntimeError as exc:
+            github_failed = True
             # A real, transient GitHub failure (rate limit, network) with a
             # token that IS present. Raw version reads still let an
             # existing local workspace report updates.
@@ -168,6 +198,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         for name, entry in sorted(entries.items(), key=lambda item: item[0].casefold())
     ]
 
+    # whether GitHub answered for what is installed: "no news" and "could not ask" are different things
+    asked = [ls for ls in locals_ if ls.installed]
+    unanswered = [ls.entry.name for ls in asked if ls.entry.name not in remotes or remotes[ls.entry.name].version is None]
+    github_ok = not args.offline and not (unanswered or (github_failed and not asked))
+
     common_notices = _common_notices(locals_)
     for notice in common_notices:
         print(f"WARNING: {common_gate.describe(notice, COMMON_REPO)}", file=sys.stderr)
@@ -180,6 +215,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         payload = {
             "workspace_root": str(workspace_root),
             "offline": bool(args.offline),
+            "github_ok": github_ok,
+            "github_unanswered": [] if args.offline else unanswered,
             "projects": [
                 {
                     "name": ls.entry.name,
@@ -191,6 +228,8 @@ def cmd_status(args: argparse.Namespace) -> int:
                     "local_version": str(ls.version) if ls.version else None,
                     "github_version": str(remotes[ls.entry.name].version) if ls.entry.name in remotes and remotes[ls.entry.name].version else None,
                     "state": _state_label(ls, remotes.get(ls.entry.name)),
+                    "local_commit": _local_commit(ls.path) if ls.installed else None,
+                    "github_commit": (remotes[ls.entry.name].commit or None) if ls.entry.name in remotes else None,
                 }
                 for ls in locals_
             ],
@@ -277,7 +316,6 @@ def _find_entry(workspace_root: Path, name: str, *, remote_first: bool):
 def cmd_notify(args: argparse.Namespace) -> int:
     """For a scheduled task: say which projects are outdated and, with --ntfy-url, send the same text to a ntfy topic. Nothing is installed. Silent when nothing is outdated.
     Exit 0 when it ran (outdated or not), 2 when GitHub could not be asked or the message could not be sent."""
-    import contextlib
     import io
 
     if args.ntfy_url:
@@ -298,9 +336,12 @@ def cmd_notify(args: argparse.Namespace) -> int:
         return 2
     if code != 0 or payload.get("offline"):
         return 2
+    failed = payload.get("github_ok") is False
+    if failed:
+        print("GitHub could not be asked about every installed project: this is not a clean check.", file=sys.stderr)
     message = summarize(payload)
     if message is None:
-        return 0
+        return 2 if failed else 0
     title, body = message
     print(title)
     print(body)
@@ -313,7 +354,7 @@ def cmd_notify(args: argparse.Namespace) -> int:
         if not 200 <= status < 300:
             print(f"The notification was refused: HTTP {status}", file=sys.stderr)
             return 2
-    return 0
+    return 2 if failed else 0
 
 
 def cmd_tools(args: argparse.Namespace) -> int:
@@ -332,14 +373,30 @@ def _install_or_update(args: argparse.Namespace, *, expect_installed: bool) -> i
     """Runs install or update. With --json the human lines go to stderr and stdout carries ONE JSON object (project, action, ok, error, results[]) for a script or the server."""
     if not getattr(args, "json", False):
         return _install_or_update_run(args, expect_installed=expect_installed, report=None)
-    import contextlib
-
     report: dict[str, object] = {"project": args.project, "action": "update" if expect_installed else "install", "ok": False, "error": "", "results": []}
-    with contextlib.redirect_stdout(sys.stderr):
+    with _stdout_to_stderr():
         code = _install_or_update_run(args, expect_installed=expect_installed, report=report)
     report["ok"] = code == 0
     print(json.dumps(report, ensure_ascii=False))
     return code
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr():
+    """Sends what this process AND its children write to standard output to standard error: a redirect inside Python does not reach git or a build script."""
+    sys.stdout.flush()
+    try:
+        saved = os.dup(1)
+        os.dup2(2, 1)
+    except OSError:   # no standard streams (a window without a console)
+        saved = None
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    finally:
+        if saved is not None:
+            os.dup2(saved, 1)
+            os.close(saved)
 
 
 def _fail(report: dict[str, object] | None, message: str) -> int:
@@ -357,7 +414,16 @@ def _install_or_update_run(args: argparse.Namespace, *, expect_installed: bool, 
 
     # GitHub discovery makes a just-added manifest project installable without
     # an updater release or a hard-coded registry row.
-    if entry is None or not expect_installed:
+    bundle = getattr(args, "bundle", None)
+    if bundle:
+        bundle = str(Path(bundle).resolve())
+        if not Path(bundle).is_file():
+            return _fail(report, f"No such bundle: {bundle}")
+        if entry is None:
+            entry, problem = _entry_from_bundle(bundle, args.project)
+            if entry is None:
+                return _fail(report, problem)
+    elif entry is None or not expect_installed:
         try:
             remote_discovery = discover_remote_projects()
         except RuntimeError as exc:
@@ -382,13 +448,32 @@ def _install_or_update_run(args: argparse.Namespace, *, expect_installed: bool, 
             print(f"Tools: {line}")
     print(f"{'Updating' if expect_installed else 'Installing'} {entry.name} into {workspace_root} ...")
 
-    results = install_or_update(entry, workspace_root, build=not args.no_build)
+    service = services.name_of(entry)
+    if expect_installed and service:
+        print(f"Note: {entry.name} runs as a service ({service}); restart it after the update. While it restarts, alarm, cameras or solar may be unattended.")
+    from_bundle: dict[str, Any] = {"source": bundle} if bundle else {}
+    results = install_or_update(entry, workspace_root, build=not args.no_build, **from_bundle)
     ok = all(r.ok for r in results)
     for r in results:
         print(("OK  " if r.ok else "FAIL ") + r.message)
     if report is not None:
-        report["results"] = [{"ok": r.ok, "message": r.message, "code": r.code, "params": dict(r.params), "unsigned": r.unsigned} for r in results]
+        report["results"] = [{"ok": r.ok, "message": r.message, "code": r.code, "params": dict(r.params), "unsigned": r.unsigned, "skipped": r.skipped} for r in results]
     return 0 if ok else 1
+
+
+def _entry_from_bundle(bundle: str, name: str):
+    """The entry of a project that is not installed, read from the manifest inside a git bundle: installing without Internet asks GitHub nothing. Returns (entry, error)."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="armor-bundle-") as scratch:
+        clone = Path(scratch) / "clone"
+        done = _run(["git", "clone", "--quiet", "--no-checkout", bundle, str(clone)], cwd=Path(scratch), capture_output=True)
+        if done.returncode != 0:
+            return None, f"the bundle could not be read (make it with `git bundle create file.bundle --all`): {(done.stderr or '').strip()[-200:]}"
+        shown = _run(["git", "show", f"HEAD:{PROFILE.manifest_file}"], cwd=clone, capture_output=True)
+        try:
+            return entry_from_manifest(parse_manifest(shown.stdout or "", expected_name=name)), ""
+        except ManifestValidationError as error:
+            return None, f"the bundle does not hold {name}: {error}"
 
 
 def cmd_rollback(args: argparse.Namespace) -> int:
@@ -490,6 +575,7 @@ def build_parser() -> argparse.ArgumentParser:
     install_p.add_argument("--no-build", action="store_true", help="Clone only - skip running the project's own build script.")
     install_p.add_argument("--check-tools", action="store_true", help="Before cloning, say which build tools the stack needs and which are missing here (advice only; nothing is blocked).")
     install_p.add_argument("--json", action="store_true", help="One JSON object on stdout (project, action, ok, error, results) and the human lines on stderr, for a script.")
+    install_p.add_argument("--bundle", help="Install without Internet from this git bundle (made with `git bundle create file.bundle --all`); the signed release tag is checked as usual.")
     install_p.set_defaults(func=cmd_install)
 
     update_p = subparsers.add_parser("update", help="Pull and rebuild ONE project that's already installed.")
@@ -498,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     update_p.add_argument("--no-build", action="store_true", help="Pull only - skip running the project's own build script.")
     update_p.add_argument("--check-tools", action="store_true", help="Before pulling, say which build tools the stack needs and which are missing here (advice only; nothing is blocked).")
     update_p.add_argument("--json", action="store_true", help="One JSON object on stdout (project, action, ok, error, results) and the human lines on stderr, for a script.")
+    update_p.add_argument("--bundle", help="Update without Internet from this git bundle; the signed release tag is checked as usual.")
     update_p.set_defaults(func=cmd_update)
 
     notify_p = subparsers.add_parser("notify", help="For a scheduled task: say which projects are outdated (and, with --ntfy-url, send it to a ntfy topic). Installs nothing; silent when all is up to date.")
@@ -572,7 +659,15 @@ def main() -> int:
                       "installs the new one.", file=sys.stderr)
                 return launch_gui(resolve_workspace_root())
         else:
-            return launch_qt_gui(resolve_workspace_root())
+            code = launch_qt_gui(resolve_workspace_root())
+            if code != QML_NOT_LOADED:
+                return code
+            print("The Qt Quick window could not be loaded (PySide6 older than 6.10?); starting the Tkinter window.", file=sys.stderr)
+            try:
+                from .gui import launch_gui
+            except ImportError:
+                return 1
+            return launch_gui(resolve_workspace_root())
 
     parser = build_parser()
     args = parser.parse_args(arguments)

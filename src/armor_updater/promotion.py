@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,9 @@ BACKUPS_DIRECTORY = "backups"
 DEFAULT_KEEP = 3
 #: A lock older than this is taken for a leftover of a process that died.
 LOCK_STALE_SECONDS = 6 * 3600
+#: A lock that cannot be read yet is one its owner is still writing: this long is waited before it counts as a leftover.
+LOCK_WRITE_WAITS = 20
+LOCK_WRITE_PAUSE = 0.1
 
 
 class WorkspaceBusy(RuntimeError):
@@ -45,7 +49,7 @@ def state_directory(workspace_root: Path) -> Path:
 # ---- the lock -------------------------------------------------------------------------------------------------------------------------------------
 
 def _process_is_alive(pid: int) -> bool:
-    if pid <= 0:
+    if not 0 < pid < 2**31:   # no process has a larger number: a damaged lock file can hold one
         return False
     if os.name == "nt":
         try:
@@ -75,22 +79,71 @@ class WorkspaceLock:
         self._stale_after = stale_after
         self._now = now
         self._held = False
+        self._guard: int | None = None
+
+    def _take_guard(self) -> bool:
+        """A lock of the operating system on a file beside the lock file: taking it is one step, so two updaters cannot both take over a leftover, and the system lets it go
+        when the process ends, whatever its number is used for afterwards."""
+        descriptor = os.open(str(self.path.with_name(self.path.name + ".guard")), os.O_CREAT | os.O_RDWR)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(descriptor)
+            return False
+        self._guard = descriptor
+        return True
+
+    def _drop_guard(self) -> None:
+        if self._guard is not None:
+            os.close(self._guard)
+            self._guard = None
 
     def _holder(self) -> tuple[int, float] | None:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             return int(data["pid"]), float(data["at"])
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):   # anything a damaged file can hold
             return None
+
+    def _guarded_holder(self) -> bool:
+        """Whether the lock file was written by an updater that also took the guard: with the guard in our hands, that one is gone."""
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8")).get("guard") is True
+        except (OSError, ValueError, AttributeError, RecursionError):
+            return False
+
+    def _holder_once_written(self) -> tuple[int, float] | None:
+        """The holder, giving a lock that was created this instant the time to be filled in: its owner writes it after creating it."""
+        holder = self._holder()
+        for _ in range(LOCK_WRITE_WAITS):
+            if holder is not None or not self.path.exists():
+                break
+            time.sleep(LOCK_WRITE_PAUSE)
+            holder = self._holder()
+        return holder
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self._take_guard():
+            raise WorkspaceBusy("another updater is working on this workspace; wait for it to finish")
+        try:
+            self._take_file()
+        except BaseException:
+            self._drop_guard()
+            raise
+
+    def _take_file(self) -> None:
         for _ in range(3):
             try:
                 descriptor = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                holder = self._holder()
-                if holder is not None:
+                holder = self._holder_once_written()
+                if holder is not None and not self._guarded_holder():   # an updater of an older version: the number and the age decide
                     pid, started = holder
                     if _process_is_alive(pid) and self._now() - started < self._stale_after:
                         raise WorkspaceBusy(f"another updater (process {pid}) is working on this workspace; wait for it to finish") from None
@@ -100,7 +153,7 @@ class WorkspaceLock:
                     pass
                 continue
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                json.dump({"pid": os.getpid(), "at": self._now()}, stream)
+                json.dump({"pid": os.getpid(), "at": self._now(), "guard": True}, stream)
             self._held = True
             return
         raise WorkspaceBusy("could not take the lock of this workspace")
@@ -112,6 +165,7 @@ class WorkspaceLock:
             except OSError:
                 pass
             self._held = False
+        self._drop_guard()
 
     def __enter__(self) -> "WorkspaceLock":
         self.acquire()
@@ -254,10 +308,17 @@ def prune_backups(workspace_root: Path, project: str, keep: int = DEFAULT_KEEP, 
     removed: list[Path] = []
     remove = remover or _rmtree_best_effort   # git leaves read-only files that Windows refuses to delete as they are
     for old in list_backups(workspace_root, project)[max(0, keep):]:
+        if keep_mark(old).exists():
+            continue
         remove(old)
         if not old.exists():   # only what is really gone is counted as deleted
             removed.append(old)
     return removed
+
+
+def keep_mark(copy: Path) -> Path:
+    """Beside a previous copy that holds files the new version does not have: no cleaning deletes it."""
+    return copy.with_name(copy.name + ".keep")
 
 
 def disk_used(path: Path) -> int:

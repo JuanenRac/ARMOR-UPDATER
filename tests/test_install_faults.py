@@ -9,6 +9,7 @@ The base case (everything succeeds) is tried first so that each failure is known
 from __future__ import annotations
 
 import subprocess
+from dataclasses import make_dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,7 +30,7 @@ def entry() -> ProjectEntry:
 def policy(**changes):
     values = dict(channel="development", required=False, signed_tags_only=False, registry_required=False, registry_file="")
     values.update(changes)
-    return SimpleNamespace(**values)
+    return make_dataclass("Policy", list(values))(**values)   # a dataclass, like the real policy
 
 
 class Script:
@@ -59,12 +60,18 @@ class Script:
         monkeypatch.setattr(install, "forget_build_trees", lambda _path: None)
         monkeypatch.setattr(install, "_carry_over_local_data", lambda *a, **k: None)
         monkeypatch.setattr(install, "prune_backups", lambda *a: [])
+        monkeypatch.setattr(install, "refuse_clash", lambda *a: None)
+        monkeypatch.setattr(install, "_local_data_files", lambda _path: {})
+        monkeypatch.setattr(install, "refresh_local_data", lambda *a, **k: 0)
+        monkeypatch.setattr(install, "_keep_published", lambda *a: [])
 
     def _run(self, cmd, cwd, *, capture_output=False):
         self.commands.append(list(cmd))
         sub = cmd[1] if cmd[0] == "git" else cmd[0]
         if sub in self.fail:
             return subprocess.CompletedProcess(cmd, self.fail[sub], stdout="", stderr=f"{sub} said no")
+        if sub == "merge-base":   # the installation does not already contain the candidate
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
         if sub == "clone":
             Path(cmd[-1]).mkdir(parents=True, exist_ok=True)
             (Path(cmd[-1]) / "new.txt").write_text("new", encoding="utf-8")
@@ -279,7 +286,7 @@ class TestAnUpdate:
         installed(tmp_path)
         monkeypatch.setattr(install, "current_policy", lambda: policy(signed_tags_only=True))
         install.clone_or_pull(entry(), tmp_path, verify_build=False)
-        assert ["git", "fetch", "--quiet", "--tags", "origin", "HEAD"] in script.commands
+        assert ["git", "fetch", "--tags", "origin", "HEAD"] in script.commands
 
     def test_the_release_channel_without_a_signed_release_does_not_update(self, script, monkeypatch, tmp_path):
         installed(tmp_path)

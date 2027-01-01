@@ -109,6 +109,7 @@ class UpdaterGUI:
         self._filter_by_label: dict[str, str] = {}
         self._work_queue: "queue.Queue[tuple[str, object]]" = queue.Queue()
         self._busy = False
+        root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.lang = i18n.resolve_initial_lang()
 
         root.title(f"ARMOR-UPDATER {__version__}")
@@ -519,8 +520,17 @@ class UpdaterGUI:
             # staying blank until the first language switch or selection.
             self._on_select()
 
+    def _on_close(self) -> None:
+        """Closing while an operation runs would cut it: ask first."""
+        if self._busy and not messagebox.askyesno("ARMOR-UPDATER", self.t("msg_confirm_close_busy")):
+            return
+        self.root.destroy()
+
     def _choose_workspace(self) -> None:
         """Choose a real workspace, then run the normal discovery flow."""
+        if self._busy:   # a running operation stays in the folder it started in
+            messagebox.showinfo("ARMOR-UPDATER", self.t("msg_busy_wait"))
+            return
         chosen = filedialog.askdirectory(parent=self.root, initialdir=str(self.workspace_root))
         if not chosen:
             return

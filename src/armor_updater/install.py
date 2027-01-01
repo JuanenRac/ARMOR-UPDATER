@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable
 from uuid import uuid4
@@ -49,11 +49,14 @@ from .promotion import (
     disk_used,
     list_backups,
     new_backup_path,
+    keep_mark,
     prune_backups,
     recover_interrupted_promotion,
     rollback,
 )
 from .registry import ProjectEntry, github_repo_url
+from . import safety, services
+from .updater_core import PROFILE
 from .staging import (
     DirtyCheckError,
     ProgressCallback,
@@ -62,7 +65,9 @@ from .staging import (
     refresh_local_data,
     _rmtree_best_effort,
     _tracked_dirty_paths,
+    _local_data_files,
     forget_build_trees,
+    refuse_clash,
     remove_generated_environments,
 )
 from .releases import chosen_layout, activate as activate_release, finish_release, free_release_folder, previous_releases, go_back, heal_link, in_service, prune_releases, release_path, revert_to, verify_in_service, wants_releases, DEFAULT_KEEP_RELEASES, RELEASES_DIRECTORY
@@ -100,6 +105,9 @@ def install_order(entries: Iterable[ProjectEntry]) -> list[ProjectEntry]:
         if entry.name == COMMON_PROJECT:
             place(entry)
     for entry in items:
+        if entry.name not in PROFILE.batch_last:
+            place(entry)
+    for entry in items:   # the updater itself goes last: nothing of the batch runs after its folder is replaced
         place(entry)
     return ordered
 
@@ -148,6 +156,8 @@ class InstallResult:
     params: dict[str, str] = field(default_factory=dict)
     #: The commit (short) of an installed revision that carried no valid signature. Empty when it was signed or the check could not be made.
     unsigned: str = ""
+    #: Newer releases that were left out and why (their signature was refused or could not be checked). Empty when there is none.
+    skipped: str = ""
 
 
 
@@ -189,6 +199,11 @@ def _script_environment(path: Path) -> dict[str, dict[str, str]]:
     return {}
 
 
+def _script_command(script: Path) -> list[str]:
+    """How a script of a project is run, from inside its folder. On Windows it is named without its path: `cmd` splits a path such as `A&B\\build.bat` at the ampersand."""
+    return ["cmd", "/c", ".\\" + script.name] if os.name == "nt" else ["bash", str(script)]
+
+
 def _rebuild_environment(path: Path, progress: ProgressCallback | None) -> InstallResult:
     """Makes the virtual environment again in the final place (the project's own build.sh/.bat is the script that makes it)."""
     name = BUILD_SCRIPT_WINDOWS if os.name == "nt" else BUILD_SCRIPT_POSIX
@@ -196,8 +211,7 @@ def _rebuild_environment(path: Path, progress: ProgressCallback | None) -> Insta
     if not script.is_file():
         return InstallResult(True, f"no {name} to make the environment of {path.name} again; run its own set-up once")
     _checkpoint(progress, "build", f"Making the environment of {path.name} again in its final place with {name}.")
-    cmd = ["cmd", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
-    result = _run(cmd, cwd=path, capture_output=progress is not None, **_script_environment(path))
+    result = _run(_script_command(script), cwd=path, capture_output=progress is not None, **_script_environment(path))
     if result.returncode != 0:
         return InstallResult(False, f"{name} exited with code {result.returncode}: run it again in {path} to make the environment", _command_output(result))
     return InstallResult(True, f"{name} made the environment again", _command_output(result))
@@ -273,6 +287,37 @@ def _note_unsigned(result: InstallResult, unsigned: str, project: str) -> Instal
     return result
 
 
+def _keep_published(old: Path, new: Path, progress: ProgressCallback | None) -> list[str]:
+    """After the build: the published versions in `dist` go to the new copy; returns the packages that stay only in the old one (see safety)."""
+    carried = safety.carry_published(old, new)
+    if carried:
+        _checkpoint(progress, "validation", f"{carried} published file(s) of dist were copied into the verified candidate.")
+    return safety.left_behind(old, new)
+
+
+def _tag_moved(output: str) -> str:
+    """The tags git refused to move, from the output of a fetch."""
+    names = [line.split("->")[-1].split("(")[0].strip() for line in output.splitlines() if "would clobber existing tag" in line]
+    return ", ".join(names)
+
+
+def _published_tags(path: Path) -> set[str] | None:
+    """The tag names the origin has now, or None when they cannot be asked."""
+    result = _run(["git", "ls-remote", "--tags", "origin"], cwd=path, capture_output=True)
+    if result.returncode != 0:
+        return None
+    return {line.split("refs/tags/", 1)[1].removesuffix("^{}") for line in (result.stdout or "").splitlines() if "refs/tags/" in line}
+
+
+def _no_room(workspace_root: Path, installed: Path | None) -> "InstallResult | None":
+    short = safety.space_problem(workspace_root, installed)
+    if short is None:
+        return None
+    needed, free = short
+    return InstallResult(False, f"not enough free disk space: about {needed} MB are needed and {free} MB are free; free some space (or change min_free_mb)", code="no_space",
+                         params={"needed": str(needed), "free": str(free)})
+
+
 def _activate_release(entry: ProjectEntry, workspace_root: Path, path: Path, new_release: Path, progress: ProgressCallback | None, *, migrating: bool = False) -> InstallResult | tuple[Path | None]:
     """Puts a built release in service (see releases.py). Returns an InstallResult when it failed - the release in service is then the one that was - else the folder the previous
     installation is in (None for a new project)."""
@@ -339,7 +384,8 @@ def _update_as_release(
             return InstallResult(False, f"{what} (exit {result.returncode}); {path} was not modified", _command_output(result))
     try:
         data_before = _carry_over_local_data(path, new_release, progress=progress)
-    except DirtyCheckError as exc:
+        refuse_clash(new_release, candidate_sha, path, data_before)
+    except (OSError, DirtyCheckError) as exc:
         _rmtree_best_effort(new_release)
         return InstallResult(False, f"{exc}; {path} was not modified")
     result = _run(["git", "merge", "--ff-only", candidate_sha], cwd=new_release, capture_output=capture)
@@ -352,6 +398,7 @@ def _update_as_release(
         _rmtree_best_effort(new_release)
         return InstallResult(False, f"candidate build failed - {path} was left completely untouched and remains the operative installation: {build_result.message}", build_result.output)
     try:
+        left = _keep_published(path, new_release, progress)
         refresh_local_data(path, new_release, data_before, progress=progress)
     except (OSError, DirtyCheckError) as exc:
         _rmtree_best_effort(new_release)
@@ -364,10 +411,13 @@ def _update_as_release(
     refused = _check_after_switch(entry, workspace_root, path, new_release, candidate_sha, previous, progress)
     if refused is not None:
         return refused
+    kept_note = safety.keep_previous(previous, left) if left and previous is not None else ""
     pruned = prune_releases(workspace_root, entry.name, DEFAULT_KEEP_RELEASES)
     message = f"Updated {path} to v{candidate.version} (commit {candidate_sha[:12]}) after a verified build in its own release folder; previous installation kept at {previous}"
     if pruned:
         message += f" ({len(pruned)} older release(s) deleted)"
+    if kept_note:
+        message += "; " + kept_note
     if migrating:
         message += "; the project was moved to the releases layout (a backup of its history was written first)"
         return _note_unsigned(InstallResult(True, message, build_result.output, code="layout_migrated", params={"project": entry.name, "version": candidate.version, "previous": str(previous or "")}),
@@ -381,25 +431,38 @@ def clone_or_pull(
     *,
     verify_build: bool = True,
     progress: ProgressCallback | None = None,
+    source: str | None = None,
 ) -> InstallResult:
     """Installs the project when it is not checked out under `workspace_root`, otherwise fetches and promotes the candidate - never a force-push-style reset.
 
     Both cases build in a staging folder first (unless `verify_build` is False): the live folder is not touched until the build of the candidate has passed. For an existing
     checkout the candidate manifest is read from the fetched revision before anything changes, a lower version is refused (an update can never silently become a rollback), a
     candidate that is the commit already installed does nothing, and uncommitted edits to tracked files stop the update (so real local work is never moved aside unnoticed).
-    The staging folder is promoted by two journalled renames; the replaced checkout is kept under `<workspace>/.armor-updater/backups/<project>/` and the oldest are deleted."""
+    The staging folder is promoted by two journalled renames; the replaced checkout is kept under `<workspace>/.armor-updater/backups/<project>/` and the oldest are deleted.
+    With `source` (a git bundle) the commits and tags come from that file instead of GitHub; the signature of the release is checked the same way."""
     path = workspace_root / entry.name
     _checkpoint(progress, "preflight", "Validating the selected workspace and project manifest.")
     if not path.exists():
+        full = _no_room(workspace_root, None)
+        if full is not None:
+            return full
         staging_path = workspace_root / f".{entry.name}.clone-{uuid4().hex}"
         _checkpoint(progress, "source", "Cloning the selected repository into a safe staging directory.")
-        result = _run(["git", "clone", github_repo_url(entry), str(staging_path)], cwd=workspace_root, capture_output=progress is not None)
+        result = _run(["git", "clone", source or github_repo_url(entry), str(staging_path)], cwd=workspace_root, capture_output=progress is not None)
         if result.returncode != 0:
             _rmtree_best_effort(staging_path)
             return InstallResult(False, f"git clone failed (exit {result.returncode})", _command_output(result))
+        if source and _run(["git", "remote", "set-url", "origin", github_repo_url(entry)], cwd=staging_path, capture_output=True).returncode != 0:
+            _rmtree_best_effort(staging_path)
+            return InstallResult(False, f"could not set the upstream remote of {entry.name}; nothing was installed")
         policy = current_policy()
+        commit_policy = policy
+        skipped = ""
         if policy.channel == CHANNEL_RELEASE:   # the default channel installs the newest signed release, not the tip of the branch
-            release_sha, release_tag = latest_signed_release(staging_path, policy)
+            refused_tags: list[str] = []
+            release_sha, release_tag = latest_signed_release(staging_path, policy, None, refused_tags)
+            skipped = "; ".join(refused_tags)
+            commit_policy = replace(policy, required=False)   # the verified signed tag covers the release: its commits carry the signature of GitHub
             if release_sha is None:
                 _rmtree_best_effort(staging_path)
                 return InstallResult(False, f"no signed release to install: {release_tag}", code="signature_refused", params={"project": entry.name, "reason": release_tag})
@@ -411,7 +474,7 @@ def clone_or_pull(
             if checked_out.returncode != 0:
                 _rmtree_best_effort(staging_path)
                 return InstallResult(False, f"could not check out the signed release {release_tag} (exit {checked_out.returncode})", _command_output(checked_out))
-        refused = verify_revision(staging_path, "HEAD", policy)
+        refused = verify_revision(staging_path, "HEAD", commit_policy)
         if refused:
             _rmtree_best_effort(staging_path)
             return InstallResult(False, f"cloned candidate refused by the signature policy: {refused}", code="signature_refused", params={"project": entry.name, "reason": refused})
@@ -471,7 +534,7 @@ def clone_or_pull(
             message += "; " + rebuilt.message
             if not rebuilt.ok:
                 return InstallResult(False, message, rebuilt.output or output)
-        return _note_unsigned(InstallResult(True, message, output), unsigned, entry.name)
+        return _note_skipped(_note_unsigned(InstallResult(True, message, output), unsigned, entry.name), skipped)
 
     if not (path / ".git").is_dir():
         return InstallResult(False, f"{path} exists but isn't a git checkout - not touching it")
@@ -498,15 +561,29 @@ def clone_or_pull(
     if wrong_branch:
         return InstallResult(False, wrong_branch)
 
+    work = safety.local_work(path)
+    if work:
+        return InstallResult(False, f"{path} holds work that the new version would not have: {work} - refusing to update; push it or move it elsewhere first", code="local_work",
+                             params={"project": entry.name, "what": work})
+    full = _no_room(workspace_root, path)
+    if full is not None:
+        return full
+
     # Fetch first and inspect FETCH_HEAD before changing the operator's working tree: a malformed or older remote manifest must not become an installed downgrade merely because
     # Git can fast-forward it.
     _checkpoint(progress, "source", "Fetching the remote candidate without changing the local checkout.")
     policy = current_policy()
-    fetch_cmd = ["git", "fetch", "--quiet", "origin", "HEAD"]
+    commit_policy = policy
+    skipped = ""
+    fetch_cmd = ["git", "fetch", source or "origin", "HEAD"]   # not --quiet: a refused tag is named in the output
     if policy.signed_tags_only or policy.channel == CHANNEL_RELEASE:   # the signed tag of the candidate has to be here to be verified
-        fetch_cmd.insert(3, "--tags")
-    result = _run(fetch_cmd, cwd=path, capture_output=progress is not None)
+        fetch_cmd.insert(2, "--tags")
+    result = _run(fetch_cmd, cwd=path, capture_output=True)
     if result.returncode != 0:
+        moved_tags = _tag_moved(_command_output(result))
+        if moved_tags:
+            return InstallResult(False, f"the release tag(s) {moved_tags} were moved on the origin after this computer fetched them; check why, then delete them here "
+                                        f"(git -C {path} tag -d <tag>) and update again", _command_output(result), code="tag_moved", params={"project": entry.name, "tags": moved_tags})
         return InstallResult(
             False,
             f"git fetch failed (exit {result.returncode}) - remote unavailable or authentication failed?",
@@ -514,14 +591,17 @@ def clone_or_pull(
         )
     candidate_ref = "FETCH_HEAD"
     if policy.channel == CHANNEL_RELEASE:   # the default channel: the newest signed release, never the tip of the branch
-        release_sha, release_tag = latest_signed_release(path, policy)
+        refused_tags = []
+        release_sha, release_tag = latest_signed_release(path, policy, None if source else _published_tags(path), refused_tags)
+        skipped = "; ".join(refused_tags)
+        commit_policy = replace(policy, required=False)
         if release_sha is None:
             return InstallResult(False, f"no signed release to update to: {release_tag}", code="signature_refused", params={"project": entry.name, "reason": release_tag})
         candidate_ref = release_sha
         listed = _registry_refusal(policy, entry.name, release_tag, release_sha)
         if listed:
             return InstallResult(False, f"no signed release to update to: {listed}", code="signature_refused", params={"project": entry.name, "reason": listed})
-    refused = verify_range(path, "HEAD", candidate_ref, policy)   # every new commit, not only the last one
+    refused = verify_range(path, "HEAD", candidate_ref, commit_policy)   # every new commit, not only the last one
     if refused:
         return InstallResult(False, f"remote candidate refused by the signature policy: {refused}", code="signature_refused", params={"project": entry.name, "reason": refused})
     try:
@@ -542,10 +622,17 @@ def clone_or_pull(
     if not candidate_sha:
         return InstallResult(False, f"could not resolve the fetched candidate to a real commit; {path} was not modified")
     if candidate_sha == _rev_parse(path, "HEAD"):
-        return InstallResult(True, f"{entry.name} is already up to date (v{installed.version}, commit {candidate_sha[:12]}); nothing was changed")
+        return _note_skipped(InstallResult(True, f"{entry.name} is already up to date (v{installed.version}, commit {candidate_sha[:12]}); nothing was changed"), skipped)
+    if _run(["git", "merge-base", "--is-ancestor", candidate_sha, "HEAD"], cwd=path, capture_output=True).returncode == 0:
+        return _note_skipped(InstallResult(True, f"{entry.name} already contains v{candidate.version} (commit {candidate_sha[:12]}) and has later commits; nothing was changed",
+                                           code="already_contains", params={"project": entry.name, "version": candidate.version}), skipped)
 
     unsigned = _unsigned_commit(path, candidate_sha, policy)
     if not verify_build:
+        try:
+            refuse_clash(path, candidate_sha, path, _local_data_files(path))
+        except DirtyCheckError as exc:
+            return InstallResult(False, f"{exc}; {path} was not modified")
         _checkpoint(progress, "validation", "Applying the accepted candidate with a fast-forward-only merge.")
         result = _run(["git", "merge", "--ff-only", candidate_sha], cwd=path, capture_output=progress is not None)
         if result.returncode != 0:
@@ -554,13 +641,13 @@ def clone_or_pull(
                 f"git merge --ff-only failed (exit {result.returncode}) - local changes or a diverged branch?",
                 _command_output(result),
             )
-        return _note_unsigned(InstallResult(True, f"Pulled latest into {path}"), unsigned, entry.name)
+        return _note_skipped(_note_unsigned(InstallResult(True, f"Pulled latest into {path}"), unsigned, entry.name), skipped)
 
     if wants_releases(entry.name, workspace_root) or in_service(workspace_root, entry.name) is not None:   # a project already in the releases layout stays in it
         moved = in_service(workspace_root, entry.name) is None   # a real checkout: this update migrates it to the layout
         done = _update_as_release(entry, workspace_root, path, installed, candidate, candidate_sha, unsigned, progress, migrating=moved)
         if done.code != "layout_unavailable":
-            return done
+            return _note_skipped(done, skipped)
         _checkpoint(progress, "source", "The releases layout could not be used here; the update goes on in the older layout.")
 
     staging_path = workspace_root / f".{entry.name}.update-{uuid4().hex}"
@@ -591,7 +678,8 @@ def clone_or_pull(
 
     try:
         data_before = _carry_over_local_data(path, staging_path, progress=progress)
-    except DirtyCheckError as exc:
+        refuse_clash(staging_path, candidate_sha, path, data_before)
+    except (OSError, DirtyCheckError) as exc:
         _rmtree_best_effort(staging_path)
         return InstallResult(False, f"{exc}; {path} was not modified")
 
@@ -618,6 +706,7 @@ def clone_or_pull(
     forget_build_trees(staging_path)
     environment_removed = remove_generated_environments(staging_path)
     try:
+        left = _keep_published(path, staging_path, progress)
         refresh_local_data(path, staging_path, data_before, progress=progress)
     except (OSError, DirtyCheckError) as exc:
         _rmtree_best_effort(staging_path)
@@ -626,16 +715,27 @@ def clone_or_pull(
     if isinstance(promoted, InstallResult):
         return promoted
     (backup_path,) = promoted
+    kept_note = safety.keep_previous(backup_path, left) if left and backup_path is not None else ""
     pruned = prune_backups(workspace_root, entry.name, DEFAULT_KEEP)
     message = f"Updated {path} to v{candidate.version} (commit {candidate_sha[:12]}) after a verified build; previous installation kept at {backup_path}"
     if pruned:
         message += f" ({len(pruned)} older backup(s) deleted)"
+    if kept_note:
+        message += "; " + kept_note
     if environment_removed:
         rebuilt = _rebuild_environment(path, progress)
         message += "; " + rebuilt.message
         if not rebuilt.ok:
             return InstallResult(False, message, rebuilt.output or build_result.output)
-    return _note_unsigned(InstallResult(True, message, build_result.output), unsigned, entry.name)
+    return _note_skipped(_note_unsigned(InstallResult(True, message, build_result.output), unsigned, entry.name), skipped)
+
+
+def _note_skipped(result: InstallResult, skipped: str) -> InstallResult:
+    """Says which newer releases were left out, so that "up to date" is never read as "there is nothing newer"."""
+    if skipped:
+        result.skipped = skipped
+        result.message += f"; WARNING: newer release(s) were not accepted: {skipped}"
+    return result
 
 
 def find_build_test_script(path: Path) -> Path | None:
@@ -659,7 +759,7 @@ def _run_build_script_at(path: Path, *, progress: ProgressCallback | None = None
     if script is None:
         return InstallResult(False, f"No non-versioning build-test.sh/.bat found in {path} - upgrade this checkout or verify it manually before deployment.")
 
-    cmd = ["cmd", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
+    cmd = _script_command(script)
     _checkpoint(progress, "build", f"Running {script.name}; this never increments the project version.")
     result = _run(cmd, cwd=path, capture_output=progress is not None, **_script_environment(path))
     if result.returncode != 0:
@@ -677,6 +777,7 @@ def install_or_update(
     *,
     build: bool = True,
     progress: ProgressCallback | None = None,
+    source: str | None = None,
 ) -> list[InstallResult]:
     """The full manual install/update flow for ONE project. It never raises: whatever goes wrong (git missing, a folder in use, a full disk) comes back as a failed result, so the
     window that called it from a worker thread is never left busy for ever, and every attempt that gets as far as starting leaves its line in the evidence file.
@@ -686,7 +787,7 @@ def install_or_update(
     started = time.time()
     try:
         with WorkspaceLock(workspace_root):
-            return _install_or_update_locked(entry, workspace_root, build, progress, started)
+            return _install_or_update_locked(entry, workspace_root, build, progress, started, source)
     except WorkspaceBusy as busy:
         return [InstallResult(False, str(busy))]
     except Exception as error:  # noqa: BLE001 - see the docstring
@@ -701,18 +802,40 @@ def install_or_update(
         return [failure]
 
 
-def _install_or_update_locked(entry: ProjectEntry, workspace_root: Path, build: bool, progress: ProgressCallback | None, started: float) -> list[InstallResult]:
+def _after_change(entry: ProjectEntry, before: dict, after: dict, answered: bool | None) -> list[InstallResult]:
+    """What the person has to know once the folder of a project has changed: a running service keeps the old version, and the updater replaced under its own feet has to be started again."""
+    notes: list[InstallResult] = []
+    if before == after or not after:
+        return notes
+    service = services.name_of(entry)
+    if service and before:
+        if answered and services.answers(entry) is False:
+            notes.append(InstallResult(True, f"WARNING: {entry.name} ({service}) answered before the update and does not answer now: check it, and `rollback {entry.name}` puts the previous version back",
+                                       code="service_down", params={"project": entry.name, "service": service}))
+        else:
+            notes.append(InstallResult(True, f"{entry.name} runs as a service ({service}): restart it so the new version is used; while it restarts, alarm, cameras or solar may be unattended",
+                                       code="service_restart", params={"project": entry.name, "service": service}))
+    if entry.name in PROFILE.batch_last and before:
+        notes.append(InstallResult(True, f"{entry.name} was replaced: close it and start it again", code="restart_updater", params={"project": entry.name}))
+    return notes
+
+
+def _install_or_update_locked(entry: ProjectEntry, workspace_root: Path, build: bool, progress: ProgressCallback | None, started: float, source: str | None = None) -> list[InstallResult]:
     healed = recover_interrupted_promotions(workspace_root)
+    healed += safety.remove_leftovers(workspace_root)
     for action in healed:
         _checkpoint(progress, "preflight", action)
     before = installed_state(workspace_root / entry.name)
+    answered = services.answers(entry) if before else None
+    if before and services.name_of(entry):
+        _checkpoint(progress, "preflight", f"{entry.name} runs as a service ({services.name_of(entry)}): while it is restarted after the update, what it watches is unattended.")
     unmet = requirements_refusal(entry.name, workspace_root, entry.requires)
     if unmet is not None:
         results = [unmet]
     elif build and entry.name != COMMON_PROJECT and not (workspace_root / COMMON_PROJECT).is_dir():
         results = [InstallResult(False, f"{COMMON_PROJECT} is not installed in {workspace_root}: every project's build runs its script, so install {COMMON_PROJECT} first (or choose to skip the build)")]
     else:
-        results = [clone_or_pull(entry, workspace_root, verify_build=build, progress=progress)]
+        results = [clone_or_pull(entry, workspace_root, verify_build=build, progress=progress, source=source)]
         if results[0].ok and not build:
             _checkpoint(progress, "build", "Build-test was deliberately skipped for this one approved source refresh.")
     after = installed_state(workspace_root / entry.name)
@@ -725,7 +848,8 @@ def _install_or_update_locked(entry: ProjectEntry, workspace_root: Path, build: 
         message="; ".join(r.message for r in results),
         duration_s=time.time() - started,
     )
-    return healed_results(healed) + results
+    notes = _after_change(entry, before, after, answered) if results[0].ok else []
+    return healed_results(healed) + results + notes
 
 
 def healed_results(actions: list[str]) -> list[InstallResult]:
@@ -786,7 +910,7 @@ def clean_previous_copies(workspace_root: Path, project: str, keep: int = 0) -> 
         with WorkspaceLock(workspace_root):
             freed = 0
             doomed = list_backups(workspace_root, project)[max(0, keep):]
-            old_releases = previous_releases(workspace_root, project)[max(0, keep):]
+            old_releases = [r for r in previous_releases(workspace_root, project)[max(0, keep):] if not keep_mark(r).exists()]
             for old in doomed + old_releases:
                 freed += disk_used(old)
             removed = prune_backups(workspace_root, project, keep)

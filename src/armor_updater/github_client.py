@@ -7,7 +7,8 @@
 #
 # IMPORTANT:
 #
-# This does NOT use GitHub Releases or tags.
+# The version of the branch comes from the manifest, not from GitHub Releases. On the release channel (the default) the newest tag vX.Y.Z is
+# read with `git ls-remote --tags` and the version shown is the one of that release.
 #
 # The ecosystem's versioning convention stores the public project version in
 # armor.project.json. Builds must keep their native package/firmware
@@ -39,6 +40,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -68,6 +70,7 @@ from .registry import (
 from .version_parse import Version
 from .console_flags import NO_WINDOW
 from .updater_core import PROFILE as _PROFILE
+from .signature import CHANNEL_RELEASE, current_policy
 
 
 # ---------------------------------------------------------------------------
@@ -321,6 +324,8 @@ class RemoteStatus:
     url: str | None = None
 
     manifest: ProjectManifest | None = None
+    #: The commit of the release tag compared with (release channel only).
+    commit: str = ""
 
 
 @dataclass(frozen=True)
@@ -439,7 +444,7 @@ def discover_remote_projects(
                 errors.append(str(exc))
                 continue
             if status is not None:
-                discovered.append(status)
+                discovered.append(released_status(status))
 
     discovered.sort(key=lambda status: status.entry.name.casefold())
     return RemoteDiscovery(projects=tuple(discovered), errors=tuple(sorted(errors)))
@@ -553,8 +558,51 @@ def _fetch_one(
 
 
 # ---------------------------------------------------------------------------
+# The release that would be installed
+# ---------------------------------------------------------------------------
+
+_TAG_REF = re.compile(r"([0-9a-f]{40})\s+refs/tags/(v([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?))(\^\{\})?")
+
+
+def _newest_release(owner: str, name: str) -> tuple[str, str] | None:
+    """(version, commit) of the newest tag vX.Y.Z of the repository, ("", "") when it has none and None when it cannot be asked. No API quota is spent."""
+    try:
+        done = subprocess.run(["git", "ls-remote", "--tags", f"{GITHUB_GIT_BASE}/{owner}/{name}"], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=REQUEST_TIMEOUT_S * 3, creationflags=NO_WINDOW, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    commits: dict[str, str] = {}
+    for sha, _tag, version, peeled in _TAG_REF.findall(done.stdout):
+        if peeled or version not in commits:   # the peeled line is the commit of an annotated tag
+            commits[version] = sha
+    if not commits:
+        return "", ""
+    newest = max(commits, key=lambda text: tuple(int(part) for part in text.split(".")) + (0,) * (4 - len(text.split("."))))
+    return newest, commits[newest]
+
+
+def released_status(status: "RemoteStatus") -> "RemoteStatus":
+    """On the release channel the version to compare with is the one of the newest release tag (what would be installed), not the one of the main branch. The signature of the
+    tag is checked when it is installed."""
+    if status.version is None or current_policy().channel != CHANNEL_RELEASE:
+        return status
+    found = _newest_release(GITHUB_OWNER, status.entry.name)
+    if found is None:
+        return replace(status, version=None, error="the release tags could not be read")
+    if not found[0]:
+        return replace(status, version=None, error="no release tag vX.Y.Z")
+    return replace(status, version=Version.from_string(found[0]), commit=found[1])
+
+
+# ---------------------------------------------------------------------------
 # All projects
 # ---------------------------------------------------------------------------
+
+def _fetch_released(entry: ProjectEntry, token: str) -> RemoteStatus:
+    return released_status(_fetch_one(entry, token))
+
 
 def fetch_all(
     entries: list[ProjectEntry],
@@ -615,7 +663,7 @@ def fetch_all(
 
         futures = {
             pool.submit(
-                _fetch_one,
+                _fetch_released,
                 entry,
                 resolved_token,
             ): entry

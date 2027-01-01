@@ -4,13 +4,34 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `install --bundle` and `update --bundle`: install or update without Internet from a `git bundle`; the signed release tag is checked as usual.
+- A Settings button in the window for the update channel, the layout, the signature policy and the service check, in eight languages.
+- A project whose manifest declares a service is announced before the update, the result says that the service has to be restarted, and whether it still answers on this computer (`service_check`, on by default).
+- The test suite also runs on Windows.
+
 ### Fixed
 
+- The release channel accepts the signed release tag under a strict signature policy, and names the newer tags it left out and why.
+- `status` and the window compare with the newest release tag, which is what would be installed, and a tag withdrawn at the origin is not offered any more.
+- A moved release tag is named as such, and a checkout that already holds the release and has later commits is left alone.
+- An update is refused when the checkout holds a stash or local commits that were never pushed, or when a local file would be replaced by one the new version brings.
+- Linked data folders stay links, published versions under `dist` follow the update, and a previous copy that holds packages found nowhere else is never deleted.
+- An update does not start without free disk room (`min_free_mb`), and what an interrupted run left behind is removed.
+- The workspace lock is also a lock of the operating system: two updaters cannot both take over a leftover, and a reused process number does not keep it.
+- The window lists every project at start, keeps its workspace while it works and asks before closing; the updater is installed last in a batch.
+- Deployment categories: phones and watches are mobile, the CM5 is a server.
+- `status --json` stays one JSON object whatever git and the build write; `status` and `notify` say when GitHub did not answer.
+- Windows: a workspace with `&` in its name works; build scripts are run by name in their own folder.
+- When the Qt Quick window cannot be loaded, the Tk window opens. The Qt extra asks for PySide6 6.10 or newer.
 - README: the test count is the 1039 the runner collects.
+- The documents describe the release channel, the releases layout and where previous versions are kept.
 
 ### Changed
 
 - The test counts and figures of the README match what runs now.
+- The window and the messages call the target board CM5 / Jetson.
 
 ## [0.3.1] - Safer rollback and release switching
 

@@ -15,43 +15,39 @@ a package, where there is no such folder - the folder named by `--workspace`, by
 ## tools and notify
 
 - `armor-updater --cli tools PROJECT [--workspace D]`: which build tools the stack of the project needs and which are missing or too old here. The rules are in `data/toolchain_rules.json`. Exit 0 when all are there, 1 when one is missing or old, 2 for an unknown project. `install` and `update` take `--check-tools` to print the same lines (prefixed `Tools:`) before they start; nothing is blocked.
-- `install PROJECT --json` and `update PROJECT --json`: for a script or the server. Stdout carries ONE JSON object `{"project","action","ok","error","results":[{"ok","message","code","params","unsigned"}]}` and the usual human lines go to stderr. `code` and `params` are the stable names a caller turns into a sentence; the exit code is the same as without `--json` (0 when every step worked, 1 otherwise).
-- `armor-updater --cli notify [--workspace D] [--ntfy-url URL]`: for a scheduled task. It asks GitHub, prints which projects are outdated (nothing when none is) and, with `--ntfy-url`, sends the same text to that ntfy topic. It installs nothing. Exit 0 when it ran, 2 when GitHub could not be asked or the notice was refused.
+- `install PROJECT --json` and `update PROJECT --json`: for a script or the server. Stdout carries ONE JSON object `{"project","action","ok","error","results":[{"ok","message","code","params","unsigned","skipped"}]}` and the usual human lines go to stderr. `code` and `params` are the stable names a caller turns into a sentence; the exit code is the same as without `--json` (0 when every step worked, 1 otherwise).
+- `armor-updater --cli notify [--workspace D] [--ntfy-url URL]`: for a scheduled task. It asks GitHub, prints which projects are outdated (nothing when none is) and, with `--ntfy-url`, sends the same text to that ntfy topic. It installs nothing. Exit 0 when it ran, 2 when GitHub did not answer for every installed project or the notice was refused.
 
 ## Usage
 
 ```
 $ armor-updater --cli -h
-usage: armor-updater --cli [-h] [--version] {status,install,update,rollback,backups} ...
-
-Detects, installs, and manually updates the A.R.M.O.R. ecosystem's
-projects on this machine.
-
-positional arguments:
-  {status,install,update,rollback,backups}
-    status              Show what's installed, its version, and the latest
-                        GitHub version of every project.
-    install             Clone and build ONE project that isn't installed yet.
-    update              Pull and rebuild ONE project that's already installed.
-    rollback            Put the newest backup of ONE project back in its place.
-    backups             List the backups of replaced checkouts and the disk
-                        they take; --prune N keeps the newest N of each.
-
-options:
-  -h, --help            show this help message and exit
-  --version             show program's version number and exit
+usage: armor-updater --cli [-h] [--version]
+                           {status,install,update,notify,tools,rollback,backups,android} ...
 ```
 
-```
-$ armor-updater --cli --version
-armor-updater 0.1.2
-```
+| Command | What it does |
+| --- | --- |
+| `status` | What is installed, its version and the version GitHub would give. |
+| `install`, `update` | Clone or update ONE project, build it and put it in service. |
+| `notify` | For a scheduled task: say which projects are outdated. |
+| `tools` | Which build tools one project needs and which are missing here. |
+| `rollback`, `backups` | Go back to the previous version; list or prune the previous copies. |
+| `android` | Check the APK of the phone app and, with `--apply`, install it. |
 
 `install`/`update` are deliberately separate from `status` and always
-take one explicit project name — there is no "update everything". A
+take one explicit project name: there is no "update everything" on the command line. A
 fleet of real robots is not something to leave auto-updating
 unattended: `status` shows what's outdated, a human picks what to
 actually touch.
+
+## What gets installed, and where the versions are kept
+
+- **Channel.** By default (`release`) the newest tag `vX.Y.Z` whose signature verifies against the pinned keys is installed; a newer tag that does not verify is left out and named in the
+  result, and with no acceptable tag nothing is installed. `{"update_channel": "development"}` (or `ARMOR_UPDATER_CHANNEL=development`) follows the tip of the default branch instead, under the
+  signature policy below. See [SIGNED_TAGS.md](SIGNED_TAGS.md).
+- **Layout.** By default the project folder is a link to a release folder under `<workspace>/.armor-updater/releases/<project>/`, and the previous releases stay there. In the `checkout`
+  layout the previous checkouts are kept under `<workspace>/.armor-updater/backups/<project>/`.
 
 ## Commands
 
@@ -124,58 +120,32 @@ $ echo $?
 1
 ```
 
-### `update <PROJECT-NAME> [--workspace PATH] [--no-build]`
+### `update <PROJECT-NAME> [--workspace PATH] [--no-build] [--bundle FILE]`
 
-```
-$ armor-updater --cli update -h
-usage: armor-updater --cli update [-h] [--workspace WORKSPACE]
-                                      [--no-build]
-                                      project
+Fetches the candidate, checks its signature, validates its own `armor.project.json` before the checkout is touched, refuses a version lower than the installed one, does nothing when the
+candidate is the installed commit (or the checkout already holds it and has later commits), and otherwise builds it in a separate clone and puts it in service only when the build passed.
+`--no-build` skips the build. Only one updater works on a workspace at a time (a lock under `.armor-updater/`); a second one is told to wait.
 
-positional arguments:
-  project               Exact project name (see `status` for the full list).
+An update is refused, and nothing is changed, when:
 
-options:
-  -h, --help            show this help message and exit
-  --workspace WORKSPACE
-                        Workspace root (default: this tool's own parent
-                        directory).
-  --no-build            Pull only - skip running the project's own build
-                        script.
-```
+- the checkout has local changes to tracked files, is on another branch, or its branch has diverged;
+- it holds a stash, or commits of a local branch that were never pushed;
+- a local file would be replaced by a file of the new version with other content;
+- a release tag was moved on the origin after this computer fetched it;
+- there is not enough free disk room: a copy of the project plus `min_free_mb` megabytes (a setting, 500 by default, 0 switches the check off).
 
-Fetches the remote candidate, validates its repository-owned
-`armor.project.json` before modifying the checkout, rejects a candidate
-whose version is lower than the installed manifest, does nothing when the candidate is
-the commit already installed, and otherwise builds it in an independent staging clone and
-promotes it with two journalled renames; the replaced checkout is kept under
-`<workspace>/.armor-updater/backups/<project>/` (the newest three). With `--no-build` it only performs a
-`git merge --ff-only`. If the process dies between the two renames, the next run puts the previous checkout back.
-Virtual environments and CMake trees made by the build in the staging folder are removed before the promotion (they hold absolute paths and cannot be moved) and the
-project's own `build.sh`/`.bat` makes the environment again in the final place. Only one updater works on a workspace at a time (a lock under
-`.armor-updater/`); a second one is told to wait. The preflight is deliberately manifest-based: a reachable Git commit is
-not automatically a safe ecosystem update. `--ff-only` is
-deliberate and load-bearing: **a healthy local checkout is never
-replaced**. A real local edit (this tool is meant to also run on a
-developer machine, not only the CM5) or a diverged branch makes the
-pull fail loudly with git's own error — never a silent reset or a
-discarded change:
+Local data (files git does not track) follows the update, linked folders stay links, and published versions under `dist/<version>/` are copied too. A previous copy that holds packages the new
+one does not have is marked and never deleted by the updater. `--ff-only` is deliberate: a healthy local checkout is never replaced.
 
-```
-$ cd /path/to/workspace/SOME-PROJECT && git log --oneline -1
-a1b2c3d local work in progress
-$ armor-updater --cli update SOME-PROJECT
-Pulled latest into ... failed (exit 1) - local changes or a diverged branch?
-$ cd /path/to/workspace/SOME-PROJECT && git log --oneline -1
-a1b2c3d local work in progress   # unchanged
-```
+(Exercised in `tests/test_install.py` and `tests/test_open_rows.py` with real git histories.)
 
-(Exercised for real in `tests/test_install.py`'s
-`test_diverged_pull_fails_without_resetting_local_checkout`: a real
-diverged git history is built, the fast-forward is proven to fail, and
-`HEAD`/file content are proven byte-for-byte unchanged afterward. The separate
-`test_refuses_a_remote_manifest_version_lower_than_the_installed_version`
-proves that an otherwise fast-forwardable downgrade leaves `HEAD` unchanged.)
+A project whose manifest declares a port, a health path or a systemd unit is a service: the updater says so before the update, says afterwards that it has to be restarted, and whether it still
+answers on this computer. It does not stop or start anything. `{"service_check": false}` (or `ARMOR_UPDATER_SERVICE_CHECK=0`) switches this off.
+
+### Without Internet: `--bundle`
+
+Make the bundle on a computer that has the repository, with `git bundle create PROJECT.bundle --all`, carry it over and run `armor-updater --cli install PROJECT --bundle PROJECT.bundle` (or `update`).
+The signed release tag inside the bundle is checked as usual.
 
 ## Requirements
 
@@ -185,7 +155,7 @@ before its children). A manifest without the field behaves as before.
 
 ## Signatures
 
-By default (`warn`) an install or update goes ahead when the new revision carries no valid signature, and the output ends with a `WARNING:` line that says the revision is not signed;
+On the `release` channel the signed release tag covers the release. On the `development` channel, by default (`warn`) an install or update goes ahead when the new revision carries no valid signature, and the output ends with a `WARNING:` line that says the revision is not signed;
 `status` prints the policy in force. To refuse such a revision instead, choose `require`:
 
 ```json
@@ -244,10 +214,8 @@ after a push): with a `GITHUB_TOKEN` through the contents API, otherwise from th
 
 ## Exit codes
 
-`status` always exits `0` (even when projects are outdated — that's
-informational, not a failure). `install`/`update` exit `1` on any real
-failure (unknown project, failed clone/pull, failed build script) and
-`0` on success.
+`status` exits `0` also when projects are outdated: that is information, not a failure. When GitHub did not answer for an installed project, `status --json` carries `"github_ok": false` and the
+names in `github_unanswered`, and `notify` exits `2`. `install`/`update` exit `1` on any real failure (unknown project, refused candidate, failed clone, build or switch) and `0` on success.
 
 ## Network resilience
 
@@ -275,7 +243,7 @@ meant to be scripted/piped).
 
 ## An update that survives a crash
 
-Promoting an update takes two renames (the old checkout is moved aside into `.armor-updater/backups/<name>/`, then the new one takes its place). Both are written to a small journal in the
+In the `checkout` layout, promoting an update takes two renames (the old checkout is moved aside into `.armor-updater/backups/<name>/`, then the new one takes its place). Both are written to a small journal in the
 workspace before the first one happens, so a crash or a power cut between them is repaired the next time the tool runs: it finishes or undoes the promotion. An update is therefore correct
 whether the process lives or not.
 

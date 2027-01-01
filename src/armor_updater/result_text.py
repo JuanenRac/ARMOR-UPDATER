@@ -24,6 +24,13 @@ _CODE_KEYS = {
     "restore_failed": "msg_restore_failed",
     "cleaned": "msg_cleaned",
     "clean_failed": "msg_clean_failed",
+    "local_work": "msg_local_work",
+    "no_space": "msg_no_space",
+    "tag_moved": "msg_tag_moved",
+    "already_contains": "msg_already_contains",
+    "service_restart": "msg_service_restart",
+    "service_down": "msg_service_down",
+    "restart_updater": "msg_restart_updater",
 }
 
 _WARNING_MARK = "; WARNING:"
@@ -40,4 +47,6 @@ def localized_message(lang: str, result: InstallResult) -> str:
             text = text.split(_WARNING_MARK, 1)[0]
     if result.unsigned:
         text += " " + i18n.t(lang, "msg_unsigned_warning", **{"project": result.params.get("project", ""), "commit": result.unsigned})
+    if result.skipped:
+        text += " " + i18n.t(lang, "msg_release_skipped", releases=result.skipped)
     return text

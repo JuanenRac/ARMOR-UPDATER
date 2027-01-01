@@ -301,38 +301,50 @@ def release_tags(repo: Path) -> list[tuple[tuple[int, ...], str]]:
     return sorted(found, reverse=True)
 
 
-def latest_signed_release(repo: Path, policy: SignaturePolicy) -> tuple[str | None, str]:
+def latest_signed_release(repo: Path, policy: SignaturePolicy, available: set[str] | None = None, skipped: list[str] | None = None) -> tuple[str | None, str]:
+    """(commit, tag) of the newest acceptable release, or (None, reason); see scan_releases. The newer tags that were left aside are added to `skipped`."""
+    sha, named, refused = scan_releases(repo, policy, available=available)
+    if skipped is not None:
+        skipped.extend(refused)
+    return sha, named
+
+
+def scan_releases(repo: Path, policy: SignaturePolicy, *, available: set[str] | None = None) -> tuple[str | None, str, list[str]]:
     """(commit, tag) of the newest release tag whose annotated tag `git verify-tag` accepts against the pinned allowed-signers file of the ecosystem, or (None, reason). A newer tag that is
     lightweight or signed by another key is skipped (and named in the reason when nothing older is acceptable): only a signed release is ever installed on this channel. Only git objects
     are read and ssh-keygen checks the signature: nothing of the repository is run."""
     signers, problem = signers_file_for_tags(policy)
     if problem or signers is None:
-        return None, problem or "no usable allowed signers file"
+        return None, problem or "no usable allowed signers file", []
     tags = release_tags(repo)
+    if available is not None:   # a tag withdrawn at the origin stays on this computer: it is not offered any more
+        tags = [(version, tag) for version, tag in tags if tag in available]
     if not tags:
-        return None, "the repository has no release tag vX.Y.Z; set update_channel to development to follow its main branch"
-    skipped = ""
+        return None, "the repository has no release tag vX.Y.Z; set update_channel to development to follow its main branch", []
+    skipped: list[str] = []
     for _, tag in tags:
         ref = f"refs/tags/{tag}"
         code, kind = _git_text(repo, "cat-file", "-t", ref)
         if code != 0 or kind != "tag":
-            skipped = skipped or f"{tag} is lightweight (not an annotated, signed tag)"
+            skipped.append(f"{tag} is lightweight (not an annotated, signed tag)")
             continue
         if tag_signed_another_way(repo, ref):
-            skipped = skipped or f"{tag} is not signed by a trusted key (not an SSH signature)"
+            skipped.append(f"{tag} is not signed by a trusted key (not an SSH signature)")
             continue
         code, detail = _git_text(repo, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={signers}", "verify-tag", ref)
         if code != 0:
-            skipped = skipped or f"{tag} is not signed by a trusted key" + (f" ({detail.splitlines()[-1]})" if detail else "")
+            last = detail.splitlines()[-1] if detail else ""
+            unchecked = code == 127 or "ssh-keygen" in detail or "cannot run" in detail
+            skipped.append(f"{tag} " + ("could not be checked" if unchecked else "is not signed by a trusted key") + (f" ({last})" if last else ""))
             continue
         named = tag_name_refusal(repo, tag)
         if named:
-            skipped = skipped or named
+            skipped.append(named)
             continue
         code, sha = _git_text(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
         if code == 0 and sha:
-            return sha, tag
-    return None, "no release tag is signed by a trusted key" + (f" ({skipped})" if skipped else "") + "; set update_channel to development to follow the main branch"
+            return sha, tag, skipped
+    return None, "no release tag is signed by a trusted key" + (f" ({skipped[0]})" if skipped else "") + "; set update_channel to development to follow the main branch", skipped
 
 
 def verify_range(repo: Path, base: str, tip: str, policy: SignaturePolicy, *, limit: int = 200) -> str | None:

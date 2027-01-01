@@ -263,6 +263,10 @@ ApplicationWindow {
                 }
                 color: window.textMuted; wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
+            LabelText {
+                visible: !confirmDialog.batch && (confirmDialog.action === "install" || confirmDialog.action === "update") && backend.serviceWarning !== ""
+                text: backend.serviceWarning; color: window.amber; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -277,6 +281,91 @@ ApplicationWindow {
                         confirmDialog.close()
                     }
                 }
+            }
+        }
+    }
+
+    property bool closeAnyway: false
+    onClosing: function(close) {
+        if (backend.busy && !closeAnyway) { close.accepted = false; busyCloseDialog.open() }
+    }
+
+    Dialog {
+        id: busyCloseDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 430
+        padding: 22
+        background: Rectangle { color: window.panel; radius: 16; border.color: window.border; border.width: 1 }
+        contentItem: ColumnLayout {
+            spacing: 14
+            LabelText { text: ui("msg_confirm_close_busy"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                GameButton { text: ui("confirm_cancel_button"); accent: "#27445d"; onClicked: busyCloseDialog.close() }
+                GameButton { text: ui("close_anyway_button"); accent: "#7a3f4b"; onClicked: { window.closeAnyway = true; window.close() } }
+            }
+        }
+    }
+
+    component SettingRow: ColumnLayout {
+        id: settingRow
+        property string title
+        property string hint
+        property string key
+        property string current
+        property var choices: []
+        Layout.fillWidth: true
+        spacing: 4
+        LabelText { text: settingRow.title; font.pixelSize: 12; font.bold: true }
+        LabelText { text: settingRow.hint; color: window.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        RowLayout {
+            spacing: 8
+            Repeater {
+                model: settingRow.choices
+                delegate: GameButton {
+                    required property var modelData
+                    text: modelData.label
+                    Layout.preferredWidth: 220
+                    accent: settingRow.current === modelData.value ? window.cyan : "#264966"
+                    onClicked: backend.setOption(settingRow.key, modelData.value)
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: settingsDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 520
+        padding: 22
+        background: Rectangle { color: window.panel; radius: 16; border.color: window.border; border.width: 1 }
+        contentItem: ColumnLayout {
+            spacing: 12
+            LabelText { text: ui("settings_button"); font.pixelSize: 18; font.bold: true }
+            SettingRow {
+                title: ui("setting_channel"); hint: ui("setting_channel_hint"); key: "update_channel"; current: backend.updateChannel
+                choices: [{ value: "release", label: ui("choice_release") }, { value: "development", label: ui("choice_development") }]
+            }
+            SettingRow {
+                title: ui("setting_layout"); hint: ui("setting_layout_hint"); key: "deploy_layout"; current: backend.deployLayout
+                choices: [{ value: "releases", label: ui("choice_releases") }, { value: "checkout", label: ui("choice_checkout") }]
+            }
+            SettingRow {
+                title: ui("setting_signature"); hint: ui("setting_signature_hint"); key: "signature_policy"; current: backend.signaturePolicy
+                choices: [{ value: "warn", label: ui("choice_warn") }, { value: "require", label: ui("choice_require") }]
+            }
+            SettingRow {
+                title: ui("setting_service"); hint: ui("setting_service_hint"); key: "service_check"; current: backend.serviceCheck ? "true" : "false"
+                choices: [{ value: "true", label: ui("choice_on") }, { value: "false", label: ui("choice_off") }]
+            }
+            LabelText { visible: text !== ""; text: backend.settingsOverridden; color: window.amber; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                GameButton { text: ui("about_close_button"); Layout.preferredWidth: 152; accent: window.cyan; onClicked: settingsDialog.close() }
             }
         }
     }
@@ -433,6 +522,11 @@ ApplicationWindow {
                 model: backend.deployOptions
                 textRole: "label"
                 onActivated: backend.setDeploy(backend.deployOptions[currentIndex].key)
+                function syncFilter() {
+                    for (var i = 0; i < backend.deployOptions.length; ++i) if (backend.deployOptions[i].key === backend.deployFilter) currentIndex = i
+                }
+                Component.onCompleted: syncFilter()
+                onModelChanged: Qt.callLater(syncFilter)
             }
             GameCheck { id: offlineCheck; text: ui("offline_checkbox") }
             LabelText { text: ui("profile_label"); color: window.textMuted; font.pixelSize: 12 }
@@ -493,7 +587,8 @@ ApplicationWindow {
                     LabelText { text: ui("local_ecosystem_title"); font.pixelSize: 18; font.bold: true }
                     LabelText { text: ui("workspace_caption"); color: window.textMuted; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1 }
                     LabelText { text: backend.workspaceRoot; color: window.textPrimary; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
-                    GameButton { text: ui("browse_button"); Layout.fillWidth: true; accent: "#265c89"; onClicked: workspaceDialog.open() }
+                    GameButton { text: ui("browse_button"); Layout.fillWidth: true; accent: "#265c89"; enabled: !backend.busy; onClicked: workspaceDialog.open() }
+                    GameButton { text: ui("settings_button"); Layout.fillWidth: true; accent: "#264966"; enabled: !backend.busy; onClicked: settingsDialog.open() }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.border }
                     MetricCard { Layout.fillWidth: true; caption: ui("metric_detected"); value: String(backend.discoveredCount); accent: window.cyan }
                     MetricCard { Layout.fillWidth: true; caption: ui("metric_installed"); value: String(backend.installedCount); accent: window.green }
