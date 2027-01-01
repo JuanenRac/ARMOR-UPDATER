@@ -33,10 +33,15 @@ def test_the_running_process_is_alive():
     assert promotion._process_is_alive(os.getpid()) is True
 
 
+def _lock_file_of_an_older_updater(tmp_path: Path, at: float) -> None:
+    path = WorkspaceLock(tmp_path).path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"pid": os.getpid(), "at": at}), encoding="utf-8")
+
+
 def test_a_lock_of_a_process_that_is_gone_is_taken_over(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(promotion, "_process_is_alive", lambda pid: False)
-    first = WorkspaceLock(tmp_path)
-    first.acquire()
+    _lock_file_of_an_older_updater(tmp_path, 1000.0)
     second = WorkspaceLock(tmp_path)
     second.acquire()   # the first holder "died": the lock is taken over
     assert json.loads(second.path.read_text(encoding="utf-8"))["pid"] == os.getpid()
@@ -47,13 +52,14 @@ def test_a_lock_of_a_process_that_is_gone_is_taken_over(tmp_path: Path, monkeypa
 def test_a_lock_older_than_the_limit_is_taken_over(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(promotion, "_process_is_alive", lambda pid: True)
     clock = {"now": 1000.0}
-    first = WorkspaceLock(tmp_path, stale_after=60, now=lambda: clock["now"])
-    first.acquire()
+    _lock_file_of_an_older_updater(tmp_path, clock["now"])
     clock["now"] = 1030.0
     with pytest.raises(WorkspaceBusy):
         WorkspaceLock(tmp_path, stale_after=60, now=lambda: clock["now"]).acquire()
     clock["now"] = 1100.0
-    WorkspaceLock(tmp_path, stale_after=60, now=lambda: clock["now"]).acquire()
+    lock = WorkspaceLock(tmp_path, stale_after=60, now=lambda: clock["now"])
+    lock.acquire()
+    lock.release()
 
 
 def test_a_damaged_lock_file_is_replaced(tmp_path: Path):

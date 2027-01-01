@@ -28,7 +28,7 @@ high-DPI graphics without duplicating any safety decision in QML.
 
 - `--cli` remains stdlib-only and is the correct entry point on a headless CM5.
 - The desktop mode uses the optional `PySide6` extra and starts automatically
-  after `build.bat` or `build.sh`.
+  after `build.bat`; after `build.sh` install it with `pip install -e ".[gui]"`.
 - On Windows, `run-gui.vbs` is the completely console-free desktop launcher:
   it starts the repository virtual environment's `pythonw.exe` directly.
   `run.bat` with no arguments delegates to it; `run.bat --cli ...` retains a
@@ -45,8 +45,8 @@ python -m pip install -e ".[gui]"
 python -m armor_updater.main
 ```
 
-For a normal complete local build use the existing `build.bat` or `build.sh`;
-they install `.[dev,gui]` and then run the project tests.
+`build.bat` installs `.[dev,gui]` and runs the project tests; `build.sh` installs only
+`.[dev]`, for a machine without a desktop.
 
 ## Real interface flow
 
@@ -106,6 +106,12 @@ the settings file. The composition of the three roles is confirmed; a profiles f
 
 The **Only signed tags** checkbox switches on the mode described in [SIGNED_TAGS.md](SIGNED_TAGS.md); it is off by default.
 
+## Settings, busy window and services
+
+The **Settings** button sets the update channel, the layout, the signature policy and the service check, each with a short explanation; a line says which environment variables win over what is
+chosen there. While an operation runs the workspace cannot be changed and closing the window asks first. A project that declares a service is announced in the confirmation dialog. When the Qt
+Quick window cannot be loaded (PySide6 older than 6.10), the Tk window opens instead.
+
 ## Real update evidence in the window
 
 The update panel is not a cosmetic progress animation. An approved action
@@ -134,13 +140,13 @@ When an action begins, its checkpoint panel replaces the selected-project
 card and action buttons in the same visual slot. Safety Gates and Activity Log
 therefore retain their usable lower-panel space. The evidence remains after an
 action completes; selecting another project restores the normal selected
-project controls. The header uses `images/ARMOR_UPDATER_ICON.svg` at the original
+project controls. The header uses `src/armor_updater/assets/ARMOR_ICON.svg` at the original
 54 px badge size rather than a text-only placeholder. It is rendered by Qt
 Quick `VectorImage`, with its supported SVG transform animation explicitly
 looped, so the official animated mark remains alive in the desktop surface.
 
 For the operating-system window and Windows taskbar, `qt_gui.py` uses the
-native `images/ARMOR_UPDATER_ICON.ico`. It is generated from that same SVG by
+native `src/armor_updater/assets/ARMOR_ICON.ico`. It is generated from that same SVG by
 `tools/generate_app_icon.py`, so the source identity is never duplicated by
 hand. Run it after intentionally changing the SVG asset.
 
@@ -152,8 +158,8 @@ colours, card elevation, hover transitions and an animated busy indicator. The
 public real-interface captures are:
 
 ```text
-images/ARMOR_UPDATER_INTERFACE_1.png  # overview and project states
-images/ARMOR_UPDATER_INTERFACE_2.png  # completed update checkpoints
+images/screenshots/projects.png          # overview and project states
+images/screenshots/project-selected.png  # a selected project
 ```
 
 They document a real local session. Values shown by the application always

@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 from .console_flags import NO_WINDOW
-from .promotion import Promotion, plain_project_name, state_directory
+from .promotion import Promotion, keep_mark, plain_project_name, state_directory
 from .settings import load_settings
 from .staging import _rmtree_best_effort
 from .updater_core import PROFILE as _PROFILE
@@ -121,13 +121,13 @@ def release_path(workspace_root: Path, project: str, commit: str) -> Path:
 SET_ASIDE_DIRECTORY = "set-aside"
 
 
-def _building_mark(release: Path) -> Path:
+def building_mark(release: Path) -> Path:
     return release.with_name(f"{release.name}.building")
 
 
 def finish_release(release: Path) -> None:
     """The release was built and checked: it may be put in service again by going back."""
-    _building_mark(release).unlink(missing_ok=True)
+    building_mark(release).unlink(missing_ok=True)
 
 
 def free_release_folder(workspace_root: Path, project: str, release: Path) -> Path | None:
@@ -139,7 +139,7 @@ def free_release_folder(workspace_root: Path, project: str, release: Path) -> Pa
         serving = in_service(workspace_root, project)
         if serving is not None and serving.resolve() == release.resolve():
             raise RuntimeError(f"{release} is the release in service")
-        if _building_mark(release).exists():
+        if building_mark(release).exists():
             _rmtree_best_effort(release)
         else:
             aside = state_directory(workspace_root) / SET_ASIDE_DIRECTORY / project
@@ -151,7 +151,7 @@ def free_release_folder(workspace_root: Path, project: str, release: Path) -> Pa
                 number += 1
             release.rename(kept)
     _retired_mark(release).unlink(missing_ok=True)
-    _building_mark(release).write_text("", encoding="utf-8")
+    building_mark(release).write_text("", encoding="utf-8")
     return kept
 
 
@@ -160,7 +160,7 @@ def previous_releases(workspace_root: Path, project: str) -> list[Path]:
     serving = in_service(workspace_root, project)
     if serving is None:
         return []
-    return [r for r in list_releases(workspace_root, project) if r.resolve() != serving.resolve() and not _building_mark(r).exists()]
+    return [r for r in list_releases(workspace_root, project) if r.resolve() != serving.resolve() and not building_mark(r).exists()]
 
 
 def _is_whole(release: Path) -> bool:
@@ -189,7 +189,8 @@ def link_target(path: Path) -> Path | None:
 def make_link(link: Path, target: Path) -> None:
     """Creates `link` pointing at the folder `target`: a junction on Windows (no administrator rights needed), a symbolic link elsewhere."""
     if os.name == "nt":
-        result = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
+        # one command line with both paths quoted: a folder called "A&B" would split an unquoted one
+        result = subprocess.run(f'cmd /d /s /c "mklink /J "{link}" "{target}""', capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
         if result.returncode != 0:
             raise OSError((result.stdout + result.stderr).strip() or "mklink /J failed")
     else:
@@ -282,6 +283,8 @@ def prune_releases(workspace_root: Path, project: str, keep: int = DEFAULT_KEEP_
             continue
         if kept < keep:
             kept += 1
+            continue
+        if keep_mark(release).exists():
             continue
         _rmtree_best_effort(release)
         removed.append(release)

@@ -54,7 +54,7 @@ PT: dict[str, str] = {
     "state_up_to_date": "atualizado",
     "deploy_all": "Os {count} projetos",
     "deploy_field-node": "Nó de campo (ESP32-S3)",
-    "deploy_server": "Servidor (Jetson)",
+    "deploy_server": "Servidor (CM5 / Jetson)",
     "deploy_mobile": "Aplicação móvel",
     "deploy_browser": "Cliente de navegador",
     "deploy_workstation": "Estação de trabalho / PC de desenvolvimento",

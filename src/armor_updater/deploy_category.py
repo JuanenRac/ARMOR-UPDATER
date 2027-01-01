@@ -22,6 +22,8 @@ i18n key would show broken strings like "deploy_Android 10+": the classification
 
 from __future__ import annotations
 
+import re
+
 #: The real category keys this module classifies into, in the order the
 #: desktop GUI shows its filter buttons. "all" is the GUI's own "no
 #: filter" option, not a category this module ever returns.
@@ -43,11 +45,15 @@ DEPLOY_CATEGORIES: tuple[str, ...] = (
 #: client that runs in one).
 _KEYWORD_RULES: tuple[tuple[str, str], ...] = (
     ("android", "mobile"),
+    (r"\bios\b", "mobile"),
+    ("iphone", "mobile"),
+    ("wear os", "mobile"),
     ("browser", "browser"),
     ("esp32", "field-node"),
     ("outdoor field node", "field-node"),
     ("jetson", "server"),
     ("any machine", "workstation"),
+    ("cm5", "server"),
     ("developer workstation", "workstation"),
     ("administration host", "workstation"),
     ("central server", "workstation"),
@@ -69,6 +75,6 @@ def categorize_deployment_target(raw: str) -> str:
     if text.startswith("all "):
         return "shared"
     for needle, category in _KEYWORD_RULES:
-        if needle in text:
+        if re.search(needle, text):
             return category
     return "shared"

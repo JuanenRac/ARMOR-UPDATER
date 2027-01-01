@@ -130,7 +130,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "up to date",
         "deploy_all": "All {count} projects",
         "deploy_field-node": "Field node (ESP32-S3)",
-        "deploy_server": "Server (Jetson)",
+        "deploy_server": "Server (CM5 / Jetson)",
         "deploy_mobile": "Mobile app",
         "deploy_browser": "Browser client",
         "deploy_workstation": "Workstation / dev PC",
@@ -205,7 +205,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "al día",
         "deploy_all": "Los {count} proyectos",
         "deploy_field-node": "Nodo de campo (ESP32-S3)",
-        "deploy_server": "Servidor (Jetson)",
+        "deploy_server": "Servidor (CM5 / Jetson)",
         "deploy_mobile": "App móvil",
         "deploy_browser": "Cliente de navegador",
         "deploy_workstation": "Estación de trabajo / PC de desarrollo",
@@ -280,7 +280,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "à jour",
         "deploy_all": "Les {count} projets",
         "deploy_field-node": "Nœud de terrain (ESP32-S3)",
-        "deploy_server": "Serveur (Jetson)",
+        "deploy_server": "Serveur (CM5 / Jetson)",
         "deploy_mobile": "Appli mobile",
         "deploy_browser": "Client navigateur",
         "deploy_workstation": "Poste de travail / PC de dev",
@@ -355,7 +355,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "aggiornato",
         "deploy_all": "Tutti i {count} progetti",
         "deploy_field-node": "Nodo di campo (ESP32-S3)",
-        "deploy_server": "Server (Jetson)",
+        "deploy_server": "Server (CM5 / Jetson)",
         "deploy_mobile": "App mobile",
         "deploy_browser": "Client browser",
         "deploy_workstation": "Workstation / PC di sviluppo",
@@ -430,7 +430,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "aktuell",
         "deploy_all": "Alle {count} Projekte",
         "deploy_field-node": "Feldknoten (ESP32-S3)",
-        "deploy_server": "Server (Jetson)",
+        "deploy_server": "Server (CM5 / Jetson)",
         "deploy_mobile": "Mobile App",
         "deploy_browser": "Browser-Client",
         "deploy_workstation": "Workstation / Entwickler-PC",
@@ -505,7 +505,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "已是最新",
         "deploy_all": "全部 {count} 个项目",
         "deploy_field-node": "现场节点（ESP32-S3）",
-        "deploy_server": "服务器（Jetson）",
+        "deploy_server": "服务器（CM5 / Jetson）",
         "deploy_mobile": "移动应用",
         "deploy_browser": "浏览器客户端",
         "deploy_workstation": "工作站 / 开发电脑",
@@ -580,7 +580,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "state_up_to_date": "最新",
         "deploy_all": "全 {count} プロジェクト",
         "deploy_field-node": "フィールドノード（ESP32-S3）",
-        "deploy_server": "サーバー（Jetson）",
+        "deploy_server": "サーバー（CM5 / Jetson）",
         "deploy_mobile": "モバイルアプリ",
         "deploy_browser": "ブラウザクライアント",
         "deploy_workstation": "ワークステーション / 開発用PC",
@@ -861,3 +861,9 @@ def t(lang: str, key: str, **kwargs: object) -> str:
         return template.format(**kwargs)
     except (KeyError, IndexError):
         return template
+
+
+from .i18n_settings import COPY as _SETTINGS_COPY  # noqa: E402
+
+for _language, _settings_copy in _SETTINGS_COPY.items():
+    TRANSLATIONS[_language].update(_settings_copy)

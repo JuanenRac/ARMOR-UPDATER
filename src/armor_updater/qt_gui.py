@@ -30,7 +30,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QUrl, Si
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
-from . import __version__, i18n, profiles, settings
+from . import __version__, i18n, profiles, releases, services, settings
 from .deploy_category import DEPLOY_CATEGORIES
 from .detect import LocalStatus, discover_workspace
 from .github_client import RemoteStatus, discover_remote_projects, fetch_all
@@ -40,6 +40,9 @@ from .result_text import localized_message
 from .signature import current_policy
 from .updater_core import PROFILE as _PROFILE
 
+
+#: The exit code that tells main.py the QML did not load (the same number as main.QML_NOT_LOADED).
+QML_NOT_LOADED = 3
 
 #: One filter button per real A.R.M.O.R. hardware-target category (plus
 #: "all") - see deploy_category.py for how the free text of a manifest becomes a category.
@@ -124,7 +127,7 @@ class UpdaterBridge(QObject):
         self._logFilePath = str(log_file_path) if log_file_path else ""
         self._locals: list[LocalStatus] = []
         self._remotes: dict[str, RemoteStatus] = {}
-        self._deploy = "cm5" if sys.platform.startswith("linux") else "all"
+        self._deploy = "all"
         self._selected = ""
         self._busy = False
         self._status = ""
@@ -241,6 +244,48 @@ class UpdaterBridge(QObject):
             return False
         remote = self._remotes.get(selected.entry.name)
         return remote is not None and remote.version is not None and selected.version < remote.version
+
+    @Property(str, notify=selectionChanged)
+    def serviceWarning(self) -> str:
+        """Said before installing or updating a project that runs as a service."""
+        selected = self._selected_status()
+        service = services.name_of(selected.entry) if selected is not None else ""
+        return self._t("msg_service_before", service=service) if service else ""
+
+    # -- Settings that were only in the file ------------------------------
+    @Property(str, notify=profileChanged)
+    def updateChannel(self) -> str:
+        return current_policy().channel
+
+    @Property(str, notify=profileChanged)
+    def deployLayout(self) -> str:
+        return releases.current_layout()
+
+    @Property(str, notify=profileChanged)
+    def signaturePolicy(self) -> str:
+        return current_policy().mode
+
+    @Property(bool, notify=profileChanged)
+    def serviceCheck(self) -> bool:
+        return services.enabled()
+
+    @Property(str, notify=profileChanged)
+    def settingsOverridden(self) -> str:
+        """The environment variables that win over what is chosen here."""
+        names = [_PROFILE.env_name(key) for key in ("CHANNEL", "LAYOUT", "REQUIRE_SIGNED", "SERVICE_CHECK") if _PROFILE.env_text(key).strip()]
+        return self._t("settings_overridden", names=", ".join(names)) if names else ""
+
+    @Slot(str, str)
+    def setOption(self, key: str, value: str) -> None:
+        allowed = {"update_channel": ("release", "development"), "deploy_layout": ("releases", "checkout"), "signature_policy": ("warn", "require"), "service_check": ("true", "false")}
+        if value not in allowed.get(key, ()):
+            return
+        changes: dict[str, Any] = {key: value == "true" if key == "service_check" else value}
+        if key == "signature_policy":
+            changes["require_signed_commits"] = value == "require"   # the older name of the same choice must not keep it on
+        settings.save_settings(**changes)
+        self.profileChanged.emit()
+        self.selectionChanged.emit()
 
     @Property(bool, notify=backupsChanged)
     def canRestore(self) -> bool:
@@ -427,6 +472,11 @@ class UpdaterBridge(QObject):
         self.projectsChanged.emit()
         self.summaryChanged.emit()
 
+    @Property(str, notify=projectsChanged)
+    def deployFilter(self) -> str:
+        """The filter in force, so the list of the window shows the same one it filters by."""
+        return self._deploy
+
     @Slot(str)
     def setDeploy(self, deploy: str) -> None:
         if deploy in DEPLOY_ORDER:
@@ -450,6 +500,9 @@ class UpdaterBridge(QObject):
     @Slot(str)
     def setWorkspaceUrl(self, url: str) -> None:
         path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if self._busy:   # a running operation (a whole batch) stays in the folder it started in
+            self._append_activity(self.text("msg_busy_wait"))
+            return
         if not path:
             return
         self._workspace_root = Path(path)
@@ -574,6 +627,8 @@ class UpdaterBridge(QObject):
         self._set_busy(True, self._t("status_batch_progress", verb=verb, total=len(targets)))
         self._append_activity(self._t("log_batch_started", verb=verb, total=len(targets)))
 
+        workspace = self._workspace_root
+
         def worker() -> None:
             outcome: list[InstallResult] = []
             for index, selected in enumerate(targets, start=1):
@@ -585,7 +640,7 @@ class UpdaterBridge(QObject):
                 outcome.extend(
                     install_or_update(
                         selected.entry,
-                        self._workspace_root,
+                        workspace,
                         build=not skip_build,
                         progress=report,
                     )
@@ -654,7 +709,7 @@ class UpdaterBridge(QObject):
         # a refusal with its own sentence (a missing requirement, the signature policy) and a revision installed without a signature are said in the language of the window
         unsigned = [result for result in outcome if result.unsigned]
         for result in outcome:
-            if result.code or result.unsigned:
+            if result.code or result.unsigned or result.skipped:
                 self._append_activity(localized_message(self._lang, result))
         self._notice = localized_message(self._lang, unsigned[0]) if unsigned else ""
         self._set_busy(False, self._notice or self.text("status_ready"))
@@ -793,7 +848,7 @@ def launch_qt_gui(workspace_root: Path) -> int:
     qml_path = Path(__file__).with_name("qml") / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
-        return 1
+        return QML_NOT_LOADED
     # The window is given the icon itself as well, so it does not depend on the application-wide one being picked up.
     for window in engine.rootObjects():
         if hasattr(window, "setIcon"):

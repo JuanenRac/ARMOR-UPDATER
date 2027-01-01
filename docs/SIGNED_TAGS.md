@@ -1,6 +1,6 @@
 # Only signed tags
 
-By default the updater installs what the GitHub remote serves and warns about an unsigned revision (see the signature policy in the settings). The **only signed tags** mode is stricter and is **off by default**: with it on, a project is installed or updated only when its candidate revision is pointed at by an **annotated git tag** whose signature `git verify-tag` accepts against an **allowed-signers file pinned by its SHA-256**.
+By default the updater follows the `release` channel: it installs the newest tag `vX.Y.Z` whose signature verifies against the pinned keys, and nothing when there is none. The **only signed tags** mode matters on the `development` channel, which follows the default branch; it is **off by default**: with it on, a project is installed or updated only when its candidate revision is pointed at by an **annotated git tag** whose signature `git verify-tag` accepts against an **allowed-signers file pinned by its SHA-256**.
 
 No tag, a lightweight tag, a tag signed by another key, or an allowed-signers file whose content differs from the pinned SHA-256 means nothing is installed, and the reason is shown. The check reads git objects and runs `ssh-keygen` only: nothing of the downloaded repository is run or built before the signature is verified, and a refused candidate leaves the installed checkout untouched.
 

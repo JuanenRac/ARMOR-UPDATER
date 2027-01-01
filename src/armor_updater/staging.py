@@ -158,11 +158,85 @@ def _tracked_dirty_paths(path: Path) -> list[str]:
     return paths
 
 
+def _is_build_output(root: Path, rel_path: str) -> bool:
+    """Whether a path is under a folder that a build or an environment makes again. A folder called `env` is one only when it is a virtual environment."""
+    parts = Path(rel_path).parts
+    for index, part in enumerate(parts):
+        if part in _NEVER_CARRIED_OVER_DIR_NAMES and (part != "env" or (root.joinpath(*parts[: index + 1]) / "pyvenv.cfg").is_file()):
+            return True
+    return False
+
+
+def _link_value(path: Path) -> str | None:
+    """What the symbolic link or Windows junction at `path` points at, or None when it is not one."""
+    try:
+        target = os.readlink(path)
+    except (OSError, ValueError):
+        return None
+    return target[4:] if target.startswith("\\\\?\\") else target
+
+
+def _linked_part(root: Path, rel_path: str) -> str | None:
+    """The first part of `rel_path` (as a relative path) that is a link, or None."""
+    parts = Path(rel_path).parts
+    for index in range(len(parts)):
+        if _link_value(root.joinpath(*parts[: index + 1])) is not None:
+            return str(Path(*parts[: index + 1]))
+    return None
+
+
+def _recreate_link(old_path: Path, staging_path: Path, rel_path: str) -> None:
+    """A data folder (or file) that is a link stays a link to the same place: copying what is behind it would leave the project writing in its own copy."""
+    source, destination = old_path / rel_path, staging_path / rel_path
+    value = _link_value(source)
+    if value is None or _link_value(destination) is not None:
+        return
+    if destination.exists():
+        raise DirtyCheckError(f"the new version brings its own {rel_path}, where there is a link of yours; move it and update again")
+    target = Path(value)
+    if target.is_absolute():
+        try:
+            target = staging_path.resolve() / target.relative_to(old_path.resolve())   # a link into the checkout itself follows it
+        except ValueError:
+            pass
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32" and source.is_dir():
+        import _winapi
+        _winapi.CreateJunction(str(target if target.is_absolute() else (destination.parent / target).resolve()), str(destination))
+    else:
+        os.symlink(target, destination, target_is_directory=source.is_dir())
+
+
+def refuse_clash(staging_path: Path, revision: str, old_path: Path, rel_paths) -> None:
+    """A local file must not be replaced by one the new version brings under the same name (git overwrites an ignored file without a word): raises DirtyCheckError."""
+    result = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", revision], cwd=str(staging_path), check=False, capture_output=True, creationflags=NO_WINDOW, **_GIT_PATHS)
+    if result.returncode != 0:
+        raise DirtyCheckError(f"could not list the files of the new version: {result.stderr.strip() or '(no stderr)'}")
+    fold = str.casefold if os.name == "nt" else str
+    tracked = {fold(name): name for name in result.stdout.split("\0") if name}
+    folders = {"/".join(name.split("/")[:index]) for name in tracked for index in range(1, name.count("/") + 1)}
+    for rel_path in rel_paths:
+        own = fold(rel_path.replace("\\", "/").rstrip("/"))
+        parts = own.split("/")
+        clash = own in folders or any("/".join(parts[:index]) in tracked for index in range(1, len(parts)))
+        if not clash and own in tracked:
+            blob = subprocess.run(["git", "show", f"{revision}:{tracked[own]}"], cwd=str(staging_path), check=False, capture_output=True, creationflags=NO_WINDOW)
+            try:
+                mine = (old_path / rel_path).read_bytes()
+            except OSError:
+                continue
+            clash = blob.returncode != 0 or blob.stdout.replace(b"\r\n", b"\n") != mine.replace(b"\r\n", b"\n")
+            if not clash:
+                (staging_path / rel_path).unlink(missing_ok=True)   # the merge brings the same content; git refuses to write over an untracked copy
+        if clash:
+            raise DirtyCheckError(f"the new version brings its own {rel_path}, where there is a local file of yours; move it and update again")
+
+
 def _local_data_files(path: Path) -> dict[str, tuple[int, int]]:
     """The local data files of `path` that are carried over, each with what tells that it changed (time of the last write and size)."""
     files: dict[str, tuple[int, int]] = {}
     for rel_path in _real_untracked_paths(path):
-        if any(part in _NEVER_CARRIED_OVER_DIR_NAMES for part in Path(rel_path).parts):
+        if _is_build_output(path, rel_path) or _linked_part(path, rel_path) is not None:
             continue
         try:
             status = (path / rel_path).stat()
@@ -205,7 +279,11 @@ def _carry_over_local_data(old_path: Path, staging_path: Path, *, progress: Prog
     before = _local_data_files(old_path)   # taken before copying: a write during the copy is seen by refresh_local_data
     carried = 0
     for rel_path in _real_untracked_paths(old_path):
-        if any(part in _NEVER_CARRIED_OVER_DIR_NAMES for part in Path(rel_path).parts):
+        if _is_build_output(old_path, rel_path):
+            continue
+        linked = _linked_part(old_path, rel_path)
+        if linked is not None:
+            _recreate_link(old_path, staging_path, linked)
             continue
         source = old_path / rel_path
         if not source.exists():
