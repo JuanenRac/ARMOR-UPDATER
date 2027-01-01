@@ -615,3 +615,45 @@ def test_a_tag_that_does_not_verify_says_whether_it_could_be_checked(tmp_path, m
     sha, reason = signature.latest_signed_release(tmp_path, policy, None, skipped)
 
     assert sha is None and words in reason and words in skipped[0]
+
+
+def test_a_tag_signed_with_another_kind_of_key_is_left_out(tmp_path, monkeypatch):
+    signers = tmp_path / "signers"
+    signers.write_text("a@example.invalid ssh-ed25519 AAAA\n", encoding="utf-8")
+    policy = SignaturePolicy(False, str(signers), False, signature.file_sha256(signers))
+
+    def fake(_repo, *args):
+        if args[0] == "tag":
+            return 0, "v1.0.0"
+        return 0, "tag" if args[1] == "-t" else "object a\n\n-----BEGIN PGP SIGNATURE-----\n"
+
+    monkeypatch.setattr(signature, "_git_text", fake)
+
+    _sha, _reason, skipped = signature.scan_releases(tmp_path, policy)
+
+    assert "not an SSH signature" in skipped[0]
+
+
+def test_data_that_goes_away_or_lies_behind_a_link_is_not_copied(tmp_path, monkeypatch):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    monkeypatch.setattr(staging, "_real_untracked_paths", lambda _path: ["gone.txt", "linked/site.env"])
+    monkeypatch.setattr(staging, "_linked_part", lambda _path, rel_path: "linked" if rel_path.startswith("linked") else None)
+    recreated = []
+    monkeypatch.setattr(staging, "_recreate_link", lambda _old, _new, rel_path: recreated.append(rel_path))
+
+    assert staging._carry_over_local_data(old, new) == {}
+    assert recreated == ["linked"] and not list(new.iterdir())
+
+
+def test_a_first_install_does_not_start_without_room(tmp_path, monkeypatch):
+    _remote(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.setattr(safety.shutil, "disk_usage", lambda _path: shutil._ntuple_diskusage(10, 9, 1024))
+
+    result = clone_or_pull(entry(), workspace)
+
+    assert not result.ok and result.code == "no_space", result.message
+    assert not (workspace / NAME).exists()
