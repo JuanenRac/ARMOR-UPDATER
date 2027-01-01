@@ -657,3 +657,15 @@ def test_a_first_install_does_not_start_without_room(tmp_path, monkeypatch):
 
     assert not result.ok and result.code == "no_space", result.message
     assert not (workspace / NAME).exists()
+
+
+def test_a_removed_environment_takes_its_install_records_with_it(tmp_path):
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    (tmp_path / "x.egg-info").mkdir()
+    (tmp_path / "__editable___x_finder.py").write_text("", encoding="utf-8")
+    (tmp_path / "keep.txt").write_text("", encoding="utf-8")
+
+    assert staging.remove_generated_environments(tmp_path) is True
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt"]
