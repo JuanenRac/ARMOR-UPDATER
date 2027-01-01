@@ -32,6 +32,7 @@ All notable changes to this project are documented here.
 
 - The test counts and figures of the README match what runs now.
 - The window and the messages call the target board CM5 / Jetson.
+- The READMEs say what the program does today and give the current count of tests, in the eight languages.
 
 ## [0.3.1] - Safer rollback and release switching
 

@@ -28,14 +28,14 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Language-Python%203.10%2B-3776ab.svg" alt="Sprache">
   <img src="https://img.shields.io/badge/Dependencies-none-2ea44f.svg" alt="Dependencies">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Sprachen">
-  <img src="https://img.shields.io/badge/Tests-1039%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1138%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-established-2EA44F.svg" alt="Reifegrad">
 </p>
 
 ---
 
-**Ehrlichkeitsprüfung - was heute läuft:** Der Updater wurde auf dem Prüfstand benutzt. Die Manifest-Erkennung, der Versionsvergleich, die Signaturprüfung, die gestufte Installation und Aktualisierung mit Sperre, Journal, Sicherungen und Rückkehr, das Nachweisprotokoll und die Oberflächentabellen in acht Sprachen sind getestet (1039 Tests), und die Qt-Quick-Oberfläche lief unter Windows. Sie wurde nicht gegen jedes Repository der Familie von Anfang bis Ende ausgeführt, und die Installationen brauchen `git` und die Build-Werkzeuge jedes Repositorys auf dem Rechner.
+**Ehrlichkeitsprüfung - was heute läuft:** Der Updater wurde auf dem Prüfstand benutzt. Die Manifest-Erkennung, der Versionsvergleich, die Signaturprüfung, die gestufte Installation und Aktualisierung mit Sperre, Journal, Sicherungen und Rückkehr, das Nachweisprotokoll und die Oberflächentabellen in acht Sprachen sind getestet (1138 Tests), und die Qt-Quick-Oberfläche lief unter Windows. Sie wurde nicht gegen jedes Repository der Familie von Anfang bis Ende ausgeführt, und die Installationen brauchen `git` und die Build-Werkzeuge jedes Repositorys auf dem Rechner.
 
 ---
 
@@ -47,7 +47,7 @@ GPL-3.0-or-later - see LICENSE
 | Reifegrad | Etabliert |
 | Rolle | Desktop-Werkzeug, das die Familie auf einem PC installiert und aktualisiert, ein Projekt nach dem anderen |
 | Technik | Python 3.10+, git; optional PySide6 (Qt Quick) |
-| Tests | 1039 (`python -m pytest tests -q`, etwa sechs Minuten) |
+| Tests | 1138 (`python -m pytest tests -q`, etwa sechs Minuten) |
 | Schnittstellen | `armor-updater --cli` mit `status`, `install`, `update`, `rollback`, `backups` und `android` sowie ein Qt-Quick-Fenster in acht Sprachen |
 | Läuft auf | Ein PC mit Python und git (das Fenster lief nur unter Windows) |
 | Auf echter Hardware | Nicht zutreffend: es ist ein Desktop-Programm; seine Qt-Quick-Oberfläche wurde unter Windows ausgeführt |
@@ -64,7 +64,7 @@ Jede Zeile ist ein Teil dieses Repositorys, und die Ampel sagt, wie weit er heut
 | Bereich | Stand | Was das hier bedeutet |
 |---|---|---|
 | Software | 🟡 | Die Manifest-Erkennung, der Versionsvergleich und die gestufte Installation und Aktualisierung funktionieren; sie wurden nicht durchgängig gegen jedes Repository der Familie ausgeführt. |
-| Tests | 🟢 | 1039 Tests bestehen (`python -m pytest tests -q`): die Erkennung, der Versionsvergleich, die Signaturprüfung, die gestufte Installation mit Sperre, Journal, Sicherungen und Rückfall, das Beweisprotokoll und die Tabellen der acht Sprachen. |
+| Tests | 🟢 | 1138 Tests bestehen (`python -m pytest tests -q`): die Erkennung, der Versionsvergleich, die Signaturprüfung, die gestufte Installation mit Sperre, Journal, Sicherungen und Rückfall, das Beweisprotokoll und die Tabellen der acht Sprachen. |
 | Oberfläche | 🟡 | Die Qt-Quick-Oberfläche lief nur unter Windows. |
 | Sicherheit | 🟡 | Die Signaturprüfung und das Beweisprotokoll sind auf dem Host getestet; es gab keine unabhängige Prüfung. |
 | Aktualisierungen | 🟡 | Die Installationen, die er vornimmt, brauchen `git` und die eigenen Build-Werkzeuge jedes Repositorys auf dem Rechner. |
@@ -73,11 +73,11 @@ Jede Zeile ist ein Teil dieses Repositorys, und die Ampel sagt, wie weit er heut
 ## 🎯 Überblick
 
 * **Erkennung ohne feste Liste:** Ein lokaler Ordner gehört dazu, sobald er ein gültiges `armor.project.json` mit `ecosystem: "A.R.M.O.R."` trägt; entfernt wird jedes öffentliche Repository des Kontos genauso geprüft. Ein `GITHUB_TOKEN` ist optional: Er hebt nur GitHubs Grenze von 60 Anfragen pro Stunde an.
-* **Installieren und aktualisieren, nie an Ort und Stelle:** Ein neues Projekt und eine Aktualisierung werden zuerst in einem unabhängigen Staging-Klon gebaut und geprüft und erst danach übernommen - zwei protokollierte Umbenennungen, die ersetzte Kopie unter `.armor-updater/backups/` aufbewahrt (die drei neuesten) -, wenn der Build gelingt; eine Aktualisierung auf den schon installierten Commit tut nichts; eine echte nicht eingecheckte lokale Änderung wird glatt abgelehnt, nie stillschweigend verworfen; ein Absturz zwischen den Umbenennungen wird beim nächsten Lauf geheilt, und `rollback` stellt die neueste Kopie wieder her.
+* **Installieren und aktualisieren, nie an Ort und Stelle:** Standardmäßig wird das neueste signierte Release-Tag installiert. Es wird zuerst in einem eigenen Ordner gebaut und geprüft und erst nach erfolgreichem Build in Betrieb genommen; die vorige Version bleibt erhalten (in `.armor-updater/releases/`, im Layout `checkout` in `.armor-updater/backups/`) und `rollback` kehrt zu ihr zurück. Ein Update wird abgelehnt bei lokalen Änderungen, einem Stash oder nie gepushten Commits, wenn eine lokale Datei ersetzt würde oder der Plattenplatz nicht reicht.
 * **Eines nach dem anderen, und der Reihe nach:** Eine Sperre verhindert, dass zwei Updater gleichzeitig an einem Arbeitsbereich arbeiten; ein Stapel beginnt mit ARMOR-COMMON (jeder Build braucht es), und ein Projekt wird ohne es nicht gebaut.
 * **Nachweis:** jeder Versuch, erfolgreich oder nicht, fügt einer lokalen Protokolldatei eine Zeile mit Projekt, Version und Commit davor und danach sowie dem Grund eines Fehlschlags hinzu.
 * **Voraussetzungen:** Ein Manifest kann im optionalen Feld `requires` die Projekte nennen, die zuerst installiert sein müssen; eine Sammelaktion stellt sie voran, und eine Installation oder Aktualisierung wird mit einer klaren Meldung in der Sprache des Fensters abgelehnt, wenn eines davon fehlt.
-* **Signaturen, standardmäßig warnen:** Eine Revision ohne gültige Signatur wird trotzdem installiert oder aktualisiert, und das Fenster wie die Befehlszeile weisen darauf hin, dass sie nicht signiert ist; wer in den Einstellungen *verlangen* wählt (`"signature_policy": "require"`), lehnt sie stattdessen ab.
+* **Standardmäßig signierte Releases:** Installiert wird nur ein Tag `vX.Y.Z`, dessen Signatur gegen die fixierten Schlüssel geprüft ist. Der Kanal `development` folgt dem Hauptzweig; dort wird eine unsignierte Revision mit Warnung installiert, außer man wählt *verlangen*. Kanal, Layout und Signaturrichtlinie stehen in den Einstellungen des Fensters.
 * **Frühere Kopien:** Das Fenster kann die frühere Kopie eines Projekts wiederherstellen oder die aufbewahrten Kopien löschen, und `status` zeigt, wie viele es sind und wie viel Speicherplatz sie belegen.
 * **Eine CLI und eine optionale Desktop-Oberfläche:** `armor-updater status`/`install`/`update`, sowie eine Qt-Quick-Oberfläche (`pip install ".[gui]"`) in den acht Sprachen des Ökosystems.
 
@@ -118,22 +118,22 @@ Aufgenommen auf einem Prüfstand mit erfundenen Beispieldaten und ohne eine echt
 
 | Bedrohung | Abwehr |
 |---|---|
-| Kompromittierter Code wird installiert | Die Commits werden gegen Signierer in `data/allowed_signers` (OpenSSH-Format) geprüft, deren Fingerabdruck in `signature.py` fixiert ist; ändert man die Datei ohne den Pin, scheitert jede Prüfung (geschlossen); `signature_policy` ist `warn` (Standard: installiert und sagt, dass nicht signiert ist) oder `require` (lehnt ab) |
-| Eine halbe Installation oder ein Ersatz an Ort und Stelle | Nie an Ort und Stelle: alles wird in einem unabhängigen Staging-Klon gebaut und geprüft und mit zwei journalisierten Umbenennungen übernommen (`promotion.json`); der ersetzte Checkout bleibt in `.armor-updater/backups/` (die neuesten drei) |
-| Zwei Updater auf einem Arbeitsordner | Eine Sperre (`.armor-updater/lock`), die nach 6 Stunden verfällt |
+| Kompromittierter Code wird installiert | Im Standardkanal wird nur ein Release-Tag installiert, das ein in `signature.py` fixierter Schlüssel signiert hat; im Kanal `development` werden Commits gegen `data/allowed_signers` geprüft, und `signature_policy` ist `warn` (installiert und meldet die fehlende Signatur) oder `require` (lehnt ab) |
+| Eine halbe Installation oder ein Ersatz an Ort und Stelle | Alles wird in einem eigenen Ordner gebaut und geprüft und erst dann in Betrieb genommen (ein Link wechselt auf einen neuen Release-Ordner, im Layout `checkout` zwei protokollierte Umbenennungen); die vorige Version bleibt erhalten |
+| Zwei Updater auf einem Arbeitsordner | Eine Sperre des Betriebssystems auf `.armor-updater/lock.guard`, die beim Ende des Prozesses frei wird |
 | Eine nicht gebaute Abhängigkeit | ARMOR-COMMON kommt zuerst und ein Projekt wird ohne es nicht gebaut; das optionale Feld `requires` des Manifests ordnet einen Stapel und lehnt eine Installation mit klarer Meldung in der Sprache des Fensters ab |
-| Verlorene lokale Änderungen | Ein Update auf den bereits installierten Commit tut nichts; eine wirklich nicht committete lokale Änderung wird glatt abgelehnt |
+| Verlorene lokale Änderungen | Abgelehnt, ohne etwas zu ändern: lokale Änderungen, ein Stash, nie gepushte lokale Commits oder eine lokale Datei, die die neue Version ersetzen würde; nicht versionierte Daten gehen mit |
 | Eine gefälschte Entdeckung | Ein Projekt zählt nur mit gültiger `armor.project.json`, die `ecosystem: "A.R.M.O.R."` erklärt; entfernt wird jedes öffentliche Repository des Kontos genauso geprüft |
 | GitHub langsam oder nicht erreichbar | Zeitlimit 10 s, bis zu 8 gleichzeitig, 3 Wiederholungen (Basiswartezeit 0,5 s), `ls-remote` 20 s; die Verzögerung von Minuten bei `raw.githubusercontent.com` ist eingeplant |
 
-Jeder Versuch, ob erfolgreich oder nicht, hängt eine Zeile an das lokale Nachweisprotokoll an (Projekt, Version und Commit vorher und nachher, Fehlergrund). Die Installationen brauchen `git` und die Build-Werkzeuge jedes Repositorys; die Signatur wird nur gemeldet, außer man wählt `require`; es lief nicht gegen jedes Repository der Familie von Anfang bis Ende, und eine unabhängige Prüfung gab es nicht.
+Jeder Versuch, ob erfolgreich oder nicht, hängt eine Zeile an das lokale Nachweisprotokoll an (Projekt, Version und Commit vorher und nachher, Fehlergrund). Die Installationen brauchen `git` und die Build-Werkzeuge jedes Repositorys; standardmäßig werden nur signierte Releases installiert; es lief nicht gegen jedes Repository der Familie von Anfang bis Ende, und eine unabhängige Prüfung gab es nicht.
 
 ## 🔌 Schnittstellen
 
 | Route | Authentifizierung | Was sie tut |
 |---|---|---|
 | `armor-updater --cli status` | - | was installiert ist, seine Version und die neueste auf GitHub; `--workspace D`, `--offline` (nur lokal), `--notes` (die echten Notizen jedes Projekts), `--json` (maschinenlesbar) |
-| `armor-updater --cli install <project>` | - | EIN noch nicht installiertes Projekt klonen, bauen und installieren; `--no-build` klont nur |
+| `armor-updater --cli install <project>` | - | EIN noch nicht installiertes Projekt klonen, bauen und installieren; `--no-build` klont nur; `--bundle F` installiert ohne Internet aus einem git-Bundle |
 | `armor-updater --cli update <project>` | - | ein installiertes aktualisieren, vor dem Einsetzen gebaut und geprüft; `--no-build` holt nur |
 | `armor-updater --cli rollback <project>` | - | die neueste Sicherung des ersetzten Checkouts zurückspielen |
 | `armor-updater --cli tools <project>` | - | welche Build-Werkzeuge der Stack eines Projekts braucht (Node.js, JDK, ESP-IDF, OpenSCAD...) und welche hier fehlen; `install` und `update` nehmen `--check-tools`, um es vor dem Start zu sagen; nur ein Hinweis, nichts wird blockiert (Exit 1, wenn eines fehlt) |
@@ -149,9 +149,12 @@ Das Fenster (Qt Quick, `pip install ".[gui]"`, unter Windows von `run-gui.vbs` g
 |---|---|---|
 | `--workspace` | der übergeordnete Ordner des Werkzeugs | die zu durchsuchende Wurzel des Arbeitsordners |
 | `GITHUB_TOKEN` | optional | hebt das GitHub-Limit von 60 Anfragen pro Stunde an; er wird nur gelesen, nie geschrieben |
-| `signature_policy` | warn | `warn` installiert und sagt, dass nicht signiert ist; `require` lehnt ab; gespeichert in `~/.armor_updater_settings.json` |
+| `update_channel` | release | `release` installiert das neueste signierte Tag; `development` folgt dem Hauptzweig |
+| `signature_policy` | warn | für den Kanal `development`: `warn` installiert und sagt, dass nicht signiert ist; `require` lehnt ab; gespeichert in `~/.armor_updater_settings.json` |
+| `min_free_mb` | 500 | Platz in MB, der neben einer Kopie des Projekts frei bleiben muss; 0 schaltet die Prüfung ab |
+| `service_check` | true | meldet, dass ein Dienst neu gestartet werden muss, und prüft, ob er noch antwortet |
 | Gesicherte Kopien | 3 | die neuesten drei je Projekt; `backups --prune N` ändert es |
-| Sperre | 6 h | eine ältere Sperre wird ignoriert |
+| Sperre | - | hält das Betriebssystem, solange ein Updater arbeitet |
 
 `.env.example` zeigt die Variablen, die der Build eines Repositorys lesen kann. Die Sprache des Fensters folgt `~/.armor_updater_settings.json` (und der alten `~/.armor_updater_lang.json`).
 
@@ -161,7 +164,7 @@ Das Fenster (Qt Quick, `pip install ".[gui]"`, unter Windows von `run-gui.vbs` g
 
 ```bash
 pip install -e ".[dev]"                     # oder ".[dev,gui]" für das optionale Qt-Quick-Fenster
-python -m pytest tests -q                   # 1039 Tests, etwa sechs Minuten
+python -m pytest tests -q                   # 1138 Tests, etwa sechs Minuten
 armor-updater --cli status                  # lokaler und GitHub-Zustand jedes Repositorys
 armor-updater --cli install ARMOR-NETWORK   # ein noch nicht installiertes Repository klonen, bauen und installieren
 armor-updater --cli update ARMOR-NETWORK    # ein installiertes aktualisieren (vor dem Einsetzen gebaut und geprüft)
@@ -173,7 +176,7 @@ Siehe [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 ## 🧪 Tests
 
 ```powershell
-python -m pytest tests -q  # 1039 Tests, etwa sechs Minuten
+python -m pytest tests -q  # 1138 Tests, etwa sechs Minuten
 python -I tools/armor_ci_validate.py
 ```
 
@@ -196,9 +199,9 @@ Es ist reines Python: Es gibt nichts zu kompilieren (`pip install -e .`). Die Ve
 | Du siehst | Weil | Tu |
 |---|---|---|
 | Ein Update sagt, es sei nichts passiert | das Projekt ist bereits auf dem Commit, den GitHub hat | nichts zu tun |
-| Ein Update wird wegen lokaler Änderungen abgelehnt | der Checkout hat eine nicht committete Änderung | committen oder beiseitelegen, dann aktualisieren |
+| Ein Update wird wegen lokaler Änderungen abgelehnt | der Checkout hat eine Änderung, einen Stash oder einen nie gepushten Commit | pushen oder anderswo sichern, dann aktualisieren |
 | Es meldet, eine Voraussetzung sei nicht installiert | das Manifest führt es in `requires` auf | dieses Projekt zuerst installieren (ein Stapel ordnet sie schon) |
-| Fenster oder Kommandozeile sagen, die Revision sei nicht signiert | `signature_policy` ist `warn`, also installiert es und sagt es | in den Einstellungen `require` wählen, um unsignierte Revisionen abzulehnen |
+| Fenster oder Kommandozeile sagen, die Revision sei nicht signiert | der Kanal ist `development` und `signature_policy` ist `warn` | zum Kanal `release` zurückkehren oder `require` wählen |
 | Ein Update hat etwas kaputt gemacht | die neue Revision baut, verhält sich aber falsch | `armor-updater --cli rollback <Projekt>` spielt die neueste Sicherung zurück |
 
 ## 📂 Struktur des Repositorys
@@ -223,7 +226,7 @@ ARMOR-UPDATER/
 │   ├── i18n.py i18n_pt.py i18n_recovery.py result_text.py     die acht Sprachen
 │   ├── gui.py qt_gui.py qml/                                  das optionale Qt-Quick-Fenster
 │   └── data/ assets/                                          allowed_signers; das Symbol
-├── tests/                                                     1039 Tests in 57 Modulen
+├── tests/                                                     1138 Tests in 59 Modulen
 ├── docs/                                                      CLI_REFERENCE.md, QML_DESKTOP_GUI.md
 ├── tools/                                                     die gemeinsamen CI-Prüfungen, der Starter und generate_app_icon.py
 ├── images/                                                    Banner, Symbol und die Bilder des READMEs
