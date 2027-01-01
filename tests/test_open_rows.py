@@ -669,3 +669,13 @@ def test_a_removed_environment_takes_its_install_records_with_it(tmp_path):
     assert staging.remove_generated_environments(tmp_path) is True
 
     assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt"]
+
+
+@pytest.mark.parametrize("answer,words", [
+    ((128, "fatal"), "could not be read"),
+    ((0, "object a\ntype commit\n\nmessage"), "has no name"),
+    ((0, "object a\ntype commit\ntag v0.9.0\n\nmessage"), "carries the signed name v0.9.0"),
+])
+def test_a_tag_without_its_own_signed_name_is_refused(tmp_path, monkeypatch, answer, words):
+    monkeypatch.setattr(signature, "_git_text", lambda _repo, *_args: answer)
+    assert words in signature.tag_name_refusal(tmp_path, "v1.0.0")
