@@ -16,6 +16,7 @@ import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -488,7 +489,7 @@ def test_a_workspace_with_an_ampersand_in_its_name_installs_and_updates(tmp_path
 
 
 def test_a_windows_script_is_run_by_name_in_its_folder(monkeypatch, tmp_path):
-    monkeypatch.setattr(install.os, "name", "nt")
+    monkeypatch.setattr(install, "os", SimpleNamespace(name="nt"))   # only the module under test: pathlib must go on seeing the real system
     command = install._script_command(Path("build-test.bat"))
     assert command == ["cmd", "/c", ".\\build-test.bat"]
 
