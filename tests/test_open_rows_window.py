@@ -89,3 +89,14 @@ def test_the_settings_of_the_qt_window_are_saved_and_only_known_values_are_taken
     assert "anything" not in settings.load_settings() and bridge.settingsOverridden == ""
     monkeypatch.setenv("ARMOR_UPDATER_CHANNEL", "release")
     assert "ARMOR_UPDATER_CHANNEL" in bridge.settingsOverridden
+
+
+def test_the_tk_window_keeps_its_folder_while_it_works(monkeypatch):
+    gui = pytest.importorskip("armor_updater.gui")
+    window_class = next(value for value in vars(gui).values() if isinstance(value, type) and "_choose_workspace" in vars(value))
+    said = []
+    window = SimpleNamespace(_busy=True, t=lambda key, **_: key)
+    monkeypatch.setattr(gui.messagebox, "showinfo", lambda *args: said.append(args))
+    monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **_: pytest.fail("no folder is asked for"))
+    window_class._choose_workspace(window)
+    assert said

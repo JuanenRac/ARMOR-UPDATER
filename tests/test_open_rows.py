@@ -505,3 +505,113 @@ def test_the_local_data_of_a_plain_env_folder_is_not_taken_for_an_environment(tm
 def test_a_result_that_left_releases_out_keeps_its_own_words_in_english():
     result = InstallResult(True, "up to date", skipped="v2.0.0 is not signed by a trusted key")
     assert "v2.0.0" in localized_message("en", result)
+
+
+# ---- the edges of the helpers --------------------------------------------------------------------------------------------------------------------------
+
+def test_the_newest_release_is_the_highest_number_and_the_commit_of_the_tag(monkeypatch):
+    lines = f"{'a' * 40}\trefs/tags/v1.2.0\n{'b' * 40}\trefs/tags/v1.2.0^{{}}\n{'c' * 40}\trefs/tags/v1.10.0.1\n{'d' * 40}\trefs/tags/other\n"
+    answer = {"code": 0, "out": lines}
+    monkeypatch.setattr(github_client.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, answer["code"], stdout=answer["out"], stderr=""))
+    assert github_client._newest_release("owner", "name") == ("1.10.0.1", "c" * 40)
+    answer["out"] = f"{'a' * 40}\trefs/tags/v1.2.0\n{'b' * 40}\trefs/tags/v1.2.0^{{}}\n"
+    assert github_client._newest_release("owner", "name") == ("1.2.0", "b" * 40)
+    answer["out"] = ""
+    assert github_client._newest_release("owner", "name") == ("", "")
+    answer["code"] = 128
+    assert github_client._newest_release("owner", "name") is None
+
+    def missing(*_a, **_k):
+        raise OSError("no git")
+
+    monkeypatch.setattr(github_client.subprocess, "run", missing)
+    assert github_client._newest_release("owner", "name") is None
+
+
+@pytest.mark.parametrize("found,error", [(None, "could not be read"), (("", ""), "no release tag")])
+def test_a_state_without_a_release_says_why(monkeypatch, found, error):
+    monkeypatch.setenv("ARMOR_UPDATER_CHANNEL", "release")
+    monkeypatch.setattr(github_client, "_newest_release", lambda owner, name: found)
+    status = github_client.released_status(RemoteStatus(entry=entry(), version=Version(1, 0, 0)))
+    assert status.version is None and error in status.error
+
+
+def test_the_service_check_follows_the_environment_and_a_port_without_a_health_path(monkeypatch):
+    listener = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Health)
+    service = replace(entry(), service_port=listener.server_address[1])
+    try:
+        monkeypatch.setenv("ARMOR_UPDATER_SERVICE_CHECK", "0")
+        assert services.enabled() is False and services.answers(service) is None and services.name_of(service) == ""
+        monkeypatch.setenv("ARMOR_UPDATER_SERVICE_CHECK", "1")
+        assert services.name_of(service) == f"port {service.service_port}" and services.answers(service) is True
+    finally:
+        listener.server_close()
+    assert services.answers(service) is False
+
+
+def test_a_link_that_cannot_be_recreated_is_refused_and_a_plain_file_is_no_link(tmp_path, monkeypatch):
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / "data").mkdir(parents=True)
+    (new / "data").mkdir(parents=True)
+    staging._recreate_link(old, new, "data")   # not a link: nothing to do
+    monkeypatch.setattr(staging, "_link_value", lambda path: str(tmp_path / "elsewhere") if path == old / "data" else None)
+    assert staging._linked_part(old, "data/site.env") == "data"
+    with pytest.raises(staging.DirtyCheckError, match="data"):
+        staging._recreate_link(old, new, "data")
+
+
+def test_a_clash_with_a_folder_is_refused_and_a_list_that_cannot_be_read_too(tmp_path, monkeypatch):
+    seed, workspace, project = _installed(tmp_path, monkeypatch)
+    _commit(seed, "folder/inside.txt", "new")
+    git("fetch", "origin", cwd=project)
+    (project / "folder").write_text("mine", encoding="utf-8")
+    with pytest.raises(staging.DirtyCheckError, match="folder"):
+        staging.refuse_clash(project, "FETCH_HEAD", project, ["folder"])
+    staging.refuse_clash(project, "FETCH_HEAD", project, ["folder-not-there", "unrelated.txt"])
+    staging.refuse_clash(project, "FETCH_HEAD", tmp_path / "nowhere", ["folder/inside.txt"])   # a local file that went away
+    with pytest.raises(staging.DirtyCheckError, match="could not list"):
+        staging.refuse_clash(project, "no-such-revision", project, [])
+
+
+def test_a_bundle_that_cannot_be_read_or_holds_another_project_is_said(tmp_path, monkeypatch):
+    _seed, _workspace, project = _installed(tmp_path, monkeypatch)
+    nothing, error = main._entry_from_bundle(str(tmp_path / "absent.bundle"), NAME)
+    assert nothing is None and "could not be read" in error
+    bundle = tmp_path / "p.bundle"
+    git("bundle", "create", str(bundle), "--all", cwd=project)
+    nothing, error = main._entry_from_bundle(str(bundle), "ARMOR-OTHER")
+    assert nothing is None and "ARMOR-OTHER" in error
+
+
+def test_the_work_a_new_copy_would_lose_is_only_what_is_nowhere_else(tmp_path, monkeypatch):
+    _seed, workspace, project = _installed(tmp_path, monkeypatch)
+    git("branch", "published", cwd=project)
+    assert safety.local_work(project) == ""
+    settings.save_settings(min_free_mb="a lot")
+    assert safety.min_free_mb() == safety.DEFAULT_MIN_FREE_MB
+    assert safety.remove_leftovers(tmp_path / "no-workspace") == []
+
+
+@pytest.mark.parametrize("code,detail,words", [
+    (127, "", "could not be checked"),
+    (1, "error: cannot run ssh-keygen: No such file or directory", "could not be checked"),
+    (1, "Could not verify signature.", "is not signed by a trusted key"),
+])
+def test_a_tag_that_does_not_verify_says_whether_it_could_be_checked(tmp_path, monkeypatch, code, detail, words):
+    signers = tmp_path / "signers"
+    signers.write_text("a@example.invalid ssh-ed25519 AAAA\n", encoding="utf-8")
+    policy = SignaturePolicy(False, str(signers), False, signature.file_sha256(signers))
+
+    def fake(_repo, *args):
+        if args[0] == "tag":
+            return 0, "v1.0.0"
+        if args[0] == "cat-file":
+            return 0, "tag" if args[1] == "-t" else "object a\ntype commit\ntag v1.0.0\n\nx"
+        return code, detail
+
+    monkeypatch.setattr(signature, "_git_text", fake)
+    skipped: list[str] = []
+
+    sha, reason = signature.latest_signed_release(tmp_path, policy, None, skipped)
+
+    assert sha is None and words in reason and words in skipped[0]
