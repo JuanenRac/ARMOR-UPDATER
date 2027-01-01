@@ -28,14 +28,14 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Language-Python%203.10%2B-3776ab.svg" alt="Language">
   <img src="https://img.shields.io/badge/Dependencies-none-2ea44f.svg" alt="Dependencies">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
-  <img src="https://img.shields.io/badge/Tests-1039%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1138%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-established-2EA44F.svg" alt="Maturity">
 </p>
 
 ---
 
-**诚实性检查 - 今天真正能运行的部分：** 更新器已在台架上使用过。清单发现、版本比较、签名检查、带锁、日志、备份和回退的分阶段安装与更新、证据日志以及八种语言的界面表格都已测试（1039 个测试），Qt Quick 界面已在 Windows 上运行过。它没有对家族中的每个仓库从头到尾运行过，它所做的安装需要机器上有 `git` 和各仓库自己的构建工具。
+**诚实性检查 - 今天真正能运行的部分：** 更新器已在台架上使用过。清单发现、版本比较、签名检查、带锁、日志、备份和回退的分阶段安装与更新、证据日志以及八种语言的界面表格都已测试（1138 个测试），Qt Quick 界面已在 Windows 上运行过。它没有对家族中的每个仓库从头到尾运行过，它所做的安装需要机器上有 `git` 和各仓库自己的构建工具。
 
 ---
 
@@ -47,7 +47,7 @@ GPL-3.0-or-later - see LICENSE
 | 成熟度 | 成熟 |
 | 角色 | 在 PC 上逐个安装和更新整个家族的桌面工具 |
 | 技术栈 | Python 3.10+、git；可选 PySide6（Qt Quick） |
-| 测试 | 1039 项（`python -m pytest tests -q`，约六分钟） |
+| 测试 | 1138 项（`python -m pytest tests -q`，约六分钟） |
 | 接口 | `armor-updater --cli`（`status`、`install`、`update`、`rollback`、`backups`、`android`）以及八种语言的 Qt Quick 窗口 |
 | 运行位置 | 装有 Python 和 git 的 PC（窗口只在 Windows 上运行过） |
 | 真实硬件 | 不适用：这是桌面程序；其 Qt Quick 界面已在 Windows 上运行过 |
@@ -64,7 +64,7 @@ GPL-3.0-or-later - see LICENSE
 | 领域 | 状态 | 在这里的含义 |
 |---|---|---|
 | 软件 | 🟡 | 清单发现、版本比较以及分阶段安装与更新都能工作；尚未对家族中的每个仓库完整运行过。 |
-| 测试 | 🟢 | 1039 项测试通过（`python -m pytest tests -q`）：发现、版本比较、签名检查、带锁、日志、备份和回滚的分阶段安装、证据日志以及八种语言的表。 |
+| 测试 | 🟢 | 1138 项测试通过（`python -m pytest tests -q`）：发现、版本比较、签名检查、带锁、日志、备份和回滚的分阶段安装、证据日志以及八种语言的表。 |
 | 界面 | 🟡 | Qt Quick 界面只在 Windows 上运行过。 |
 | 安全 | 🟡 | 签名检查和证据日志已在主机上测试；没有经过独立审查。 |
 | 更新 | 🟡 | 它所做的安装需要机器上有 `git` 以及每个仓库自己的构建工具。 |
@@ -73,11 +73,11 @@ GPL-3.0-or-later - see LICENSE
 ## 🎯 概述
 
 * **无固定列表的发现：**本地文件夹只要带有声明 `ecosystem: "A.R.M.O.R."` 的有效 `armor.project.json` 就会加入；远程则以同样方式检查账户的每个公开仓库。`GITHUB_TOKEN` 是可选的：它只是提高 GitHub 每小时 60 次请求的限制。
-* **安装和更新，从不原地进行：**新项目和更新都先在独立的暂存克隆中构建并验证，构建成功后才升级——两次有日志的重命名，被替换的检出保存在 `.armor-updater/backups/`（最近三份）；更新到已安装的提交不会做任何事；真正未提交的本地修改会被直接拒绝，绝不会被悄悄丢弃；两次重命名之间的崩溃会在下次运行时修复，`rollback` 会放回最近的备份。
+* **安装和更新从不原地进行：**默认安装最新的已签名发布标签。先在单独的文件夹中构建并验证，构建通过后才投入使用；上一版本会保留（在 `.armor-updater/releases/`，`checkout` 布局下在 `.armor-updater/backups/`），`rollback` 可回到它。当副本有本地修改、stash 或从未推送的提交，本地文件将被替换，或磁盘空间不足时，更新会被拒绝。
 * **一次一个，并有顺序：**锁可防止两个更新器同时处理一个工作区；批量操作先处理 ARMOR-COMMON（每个构建都需要它），没有它就不会构建项目。
 * **证据:** 每一次尝试,无论成功与否,都会在本地日志里追加一行,记录项目、前后的版本与提交,以及失败的原因。
 * **前置要求：**清单可以在可选字段 `requires` 中列出必须先安装的项目；批量操作会把它们排在前面，若其中任何一个缺失，安装或更新会被拒绝，并以窗口所用的语言给出清晰的提示。
-* **签名，默认为警告：**没有有效签名的修订仍会被安装或更新，窗口和命令行都会明确指出它没有签名；在设置中选择*要求*（`"signature_policy": "require"`）则会改为拒绝它。
+* **默认使用已签名的发布版本：**只安装签名通过固定密钥验证的 `vX.Y.Z` 标签。`development` 通道跟随主分支，其中未签名的修订会带警告安装，除非选择*强制要求*。通道、布局和签名策略在窗口的设置中。
 * **先前副本：**窗口可以恢复项目的先前副本，或删除保留的副本，`status` 会显示副本数量及其占用的磁盘空间。
 * **一个命令行工具和一个可选的桌面界面:** `armor-updater status`/`install`/`update`,以及一个 Qt Quick 界面(`pip install ".[gui]"`),覆盖生态系统的八种语言。
 
@@ -118,22 +118,22 @@ ARMOR-UPDATER 是为在 PC 上保存家族副本的人准备的桌面工具：�
 
 | 威胁 | 防御 |
 |---|---|
-| 安装了被攻破的代码 | 提交会用 `data/allowed_signers`（OpenSSH 格式）中的签名者校验，其指纹固定在 `signature.py`；只改文件不改固定值会使所有检查失败（保持关闭）；`signature_policy` 为 `warn`（默认：照常安装并说明未签名）或 `require`（拒绝） |
-| 安装到一半或原地替换 | 从不原地替换：全部在独立的暂存克隆中构建并验证，再用两次带日志的重命名（`promotion.json`）提升；被替换的副本保存在 `.armor-updater/backups/`（最新三份） |
-| 两个更新程序同时操作一个工作区 | 6 小时后过期的锁（`.armor-updater/lock`） |
+| 安装了被攻破的代码 | 默认通道只安装由 `signature.py` 中固定密钥签名的发布标签；`development` 通道用 `data/allowed_signers` 校验提交，`signature_policy` 为 `warn`（照常安装并提示未签名）或 `require`（拒绝） |
+| 安装到一半或原地替换 | 全部在单独的文件夹中构建并验证后才投入使用（链接切换到新的发布文件夹，`checkout` 布局下为两次带日志的重命名）；上一版本会保留 |
+| 两个更新程序同时操作一个工作区 | 对 `.armor-updater/lock.guard` 的操作系统锁，进程结束时释放 |
 | 未构建的依赖 | ARMOR-COMMON 排在最前，没有它就不构建项目；清单的可选字段 `requires` 决定批次顺序，并用窗口所用语言清楚地拒绝安装 |
-| 本地修改丢失 | 更新到已安装的提交时什么也不做；真正未提交的本地修改会被直接拒绝 |
+| 本地修改丢失 | 不做任何改动直接拒绝：本地修改、stash、未推送的本地提交，或新版本会替换的本地文件；未受版本控制的数据随更新保留 |
 | 虚假发现 | 只有带有效 `armor.project.json` 且声明 `ecosystem: "A.R.M.O.R."` 的项目才算数；远程时对账户的每个公开仓库做同样的检查 |
 | GitHub 缓慢或宕机 | 请求超时 10 秒，最多同时 8 个，重试 3 次（基础等待 0.5 秒），`ls-remote` 20 秒；已考虑 `raw.githubusercontent.com` 数分钟的延迟 |
 
-每次尝试无论成败，都会在本地证据日志中追加一行（项目、前后的版本和提交、失败原因）。安装需要 `git` 和每个仓库的构建工具；除非选择 `require`，签名只给出警告；尚未对家族的每个仓库端到端运行，也没有独立审查。
+每次尝试无论成败，都会在本地证据日志中追加一行（项目、前后的版本和提交、失败原因）。安装需要 `git` 和每个仓库的构建工具；默认只安装已签名的发布版本；尚未对家族的每个仓库端到端运行，也没有独立审查。
 
 ## 🔌 接口
 
 | 路由 | 认证 | 作用 |
 |---|---|---|
 | `armor-updater --cli status` | - | 已安装内容、其版本以及 GitHub 上的最新版本；`--workspace D`、`--offline`（仅本地）、`--notes`（各项目的真实说明）、`--json`（机器可读） |
-| `armor-updater --cli install <project>` | - | 克隆、构建并安装一个尚未安装的项目；`--no-build` 只克隆 |
+| `armor-updater --cli install <project>` | - | 克隆、构建并安装一个尚未安装的项目；`--no-build` 只克隆；`--bundle F` 无需联网，从 git bundle 安装 |
 | `armor-updater --cli update <project>` | - | 更新已安装的项目，先构建并验证再就位；`--no-build` 只拉取 |
 | `armor-updater --cli rollback <project>` | - | 放回被替换副本的最新备份 |
 | `armor-updater --cli tools <project>` | - | 项目技术栈需要哪些构建工具（Node.js、JDK、ESP-IDF、OpenSCAD 等）以及这里缺少哪些；`install` 和 `update` 可用 `--check-tools` 在开始前提示；仅作建议，不会阻止任何操作（缺少时退出码为 1） |
@@ -149,9 +149,12 @@ ARMOR-UPDATER 是为在 PC 上保存家族副本的人准备的桌面工具：�
 |---|---|---|
 | `--workspace` | 工具的上级文件夹 | 要扫描的工作区根目录 |
 | `GITHUB_TOKEN` | 可选 | 提高 GitHub 每小时 60 次请求的限制；只读取，从不写入 |
-| `signature_policy` | warn | `warn` 照常安装并说明未签名；`require` 拒绝；保存在 `~/.armor_updater_settings.json` |
+| `update_channel` | release | `release` 安装最新的已签名标签；`development` 跟随主分支 |
+| `signature_policy` | warn | 用于 `development` 通道：`warn` 照常安装并说明未签名；`require` 拒绝；保存在 `~/.armor_updater_settings.json` |
+| `min_free_mb` | 500 | 除项目副本外必须保留的空间（MB）；0 表示关闭检查 |
+| `service_check` | true | 提示需要重启服务，并检查它是否仍有响应 |
 | 保留的备份 | 3 | 每个项目最新的三份；`backups --prune N` 可更改 |
-| 锁 | 6 h | 超过此时间的锁会被忽略 |
+| 锁 | - | 更新程序工作时由操作系统持有 |
 
 `.env.example` 列出仓库构建可能读取的变量。窗口语言跟随 `~/.armor_updater_settings.json`（以及旧的 `~/.armor_updater_lang.json`）。
 
@@ -161,7 +164,7 @@ ARMOR-UPDATER 是为在 PC 上保存家族副本的人准备的桌面工具：�
 
 ```bash
 pip install -e ".[dev]"                     # 或 ".[dev,gui]"（可选的 Qt Quick 窗口）
-python -m pytest tests -q                   # 1039 项，约六分钟
+python -m pytest tests -q                   # 1138 项，约六分钟
 armor-updater --cli status                  # 每个仓库的本地和 GitHub 状态
 armor-updater --cli install ARMOR-NETWORK   # 克隆、构建并安装一个尚未安装的仓库
 armor-updater --cli update ARMOR-NETWORK    # 更新已安装的仓库（先构建并验证再就位）
@@ -173,7 +176,7 @@ armor-updater --cli rollback ARMOR-NETWORK  # 放回被替换副本的最新备�
 ## 🧪 测试
 
 ```powershell
-python -m pytest tests -q  # 1039 项，约六分钟
+python -m pytest tests -q  # 1138 项，约六分钟
 python -I tools/armor_ci_validate.py
 ```
 
@@ -196,9 +199,9 @@ python -I tools/armor_ci_validate.py
 | 你看到 | 原因 | 处理 |
 |---|---|---|
 | 更新提示什么也没发生 | 项目已处于 GitHub 上的提交 | 无需处理 |
-| 因本地修改而拒绝更新 | 副本有未提交的修改 | 提交或暂存后再更新 |
+| 因本地修改而拒绝更新 | 副本中有修改、stash 或从未推送的提交 | 推送或移到别处后再更新 |
 | 提示某个前置要求未安装 | 清单在 `requires` 中列出了它 | 先安装该项目（批量操作已排好顺序） |
-| 窗口或命令行提示该修订未签名 | `signature_policy` 为 `warn`，所以照常安装并提示 | 在设置中选择 `require` 以拒绝未签名的修订 |
+| 窗口或命令行提示该修订未签名 | 通道为 `development` 且 `signature_policy` 为 `warn` | 改回 `release` 通道，或选择 `require` |
 | 更新弄坏了东西 | 新修订能构建但行为不对 | `armor-updater --cli rollback <项目>` 放回最新备份 |
 
 ## 📂 仓库结构
@@ -223,7 +226,7 @@ ARMOR-UPDATER/
 │   ├── i18n.py i18n_pt.py i18n_recovery.py result_text.py     八种语言
 │   ├── gui.py qt_gui.py qml/                                  可选的 Qt Quick 窗口
 │   └── data/ assets/                                          allowed_signers 与图标
-├── tests/                                                     57 个模块 1039 项测试
+├── tests/                                                     59 个模块 1138 项测试
 ├── docs/                                                      CLI_REFERENCE.md、QML_DESKTOP_GUI.md
 ├── tools/                                                     共用的 CI 检查、启动器和 generate_app_icon.py
 ├── images/                                                    横幅图、图标和 README 的图片

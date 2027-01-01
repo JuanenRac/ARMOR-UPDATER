@@ -28,14 +28,14 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Language-Python%203.10%2B-3776ab.svg" alt="Language">
   <img src="https://img.shields.io/badge/Dependencies-none-2ea44f.svg" alt="Dependencies">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
-  <img src="https://img.shields.io/badge/Tests-1039%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1138%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.3.1-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-established-2EA44F.svg" alt="Maturity">
 </p>
 
 ---
 
-**Verificação de honestidade - o que funciona hoje:** O atualizador já foi usado na bancada. A descoberta por manifesto, a comparação de versões, a verificação de assinatura, a instalação e a atualização por etapas com o seu bloqueio, diário, cópias e volta atrás, o registo de evidências e as tabelas da interface em oito idiomas estão testados (1039 testes), e a interface Qt Quick correu no Windows. Não foi executada contra todos os repositórios da família de ponta a ponta, e as instalações que faz precisam de `git` e das ferramentas de compilação de cada repositório na máquina.
+**Verificação de honestidade - o que funciona hoje:** O atualizador já foi usado na bancada. A descoberta por manifesto, a comparação de versões, a verificação de assinatura, a instalação e a atualização por etapas com o seu bloqueio, diário, cópias e volta atrás, o registo de evidências e as tabelas da interface em oito idiomas estão testados (1138 testes), e a interface Qt Quick correu no Windows. Não foi executada contra todos os repositórios da família de ponta a ponta, e as instalações que faz precisam de `git` e das ferramentas de compilação de cada repositório na máquina.
 
 ---
 
@@ -47,7 +47,7 @@ GPL-3.0-or-later - see LICENSE
 | Maturidade | Estabelecido |
 | Função | Ferramenta de secretária que instala e atualiza a família num PC, um projeto de cada vez |
 | Tecnologia | Python 3.10+, git; PySide6 (Qt Quick) opcional |
-| Testes | 1039 (`python -m pytest tests -q`, cerca de seis minutos) |
+| Testes | 1138 (`python -m pytest tests -q`, cerca de seis minutos) |
 | Interfaces | `armor-updater --cli` com `status`, `install`, `update`, `rollback`, `backups` e `android`, e uma janela Qt Quick em oito idiomas |
 | Funciona em | Um PC com Python e git (a janela só correu no Windows) |
 | Em hardware real | Não se aplica: é um programa de ambiente de trabalho; a sua interface Qt Quick foi executada no Windows |
@@ -64,7 +64,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 | Área | Estado | O que significa aqui |
 |---|---|---|
 | Software | 🟡 | A descoberta de manifestos, a comparação de versões e a instalação e atualização por fases funcionam; não foram executadas de ponta a ponta contra todos os repositórios da família. |
-| Testes | 🟢 | Passam 1039 testes (`python -m pytest tests -q`): a descoberta, a comparação de versões, a verificação da assinatura, a instalação por fases com o seu bloqueio, diário, cópias e retrocesso, o registo de provas e as tabelas dos oito idiomas. |
+| Testes | 🟢 | Passam 1138 testes (`python -m pytest tests -q`): a descoberta, a comparação de versões, a verificação da assinatura, a instalação por fases com o seu bloqueio, diário, cópias e retrocesso, o registo de provas e as tabelas dos oito idiomas. |
 | Interface | 🟡 | A interface Qt Quick só foi executada em Windows. |
 | Segurança | 🟡 | A verificação da assinatura e o registo de provas estão testados no anfitrião; não houve revisão independente. |
 | Atualizações | 🟡 | As instalações que faz precisam de `git` e das ferramentas de compilação próprias de cada repositório na máquina. |
@@ -73,11 +73,11 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 ## 🎯 Visão geral
 
 * **Descoberta, sem lista fixa:** uma pasta local junta-se assim que tem um `armor.project.json` válido que declara `ecosystem: "A.R.M.O.R."`; em remoto, cada repositório público da conta é verificado da mesma forma. Um `GITHUB_TOKEN` é opcional: só sobe o limite de 60 pedidos por hora do GitHub.
-* **Instalar e atualizar, nunca no próprio sítio:** um projeto novo e uma atualização são primeiro construídos e verificados num clone de ensaio independente, e só depois promovidos - dois renomeamentos com diário, a cópia substituída guardada em `.armor-updater/backups/` (as três mais recentes) - quando essa construção tem êxito; atualizar para o commit já instalado não faz nada; uma alteração local a sério por commitar é recusada de vez, nunca descartada em silêncio; uma falha entre os renomeamentos é reparada na execução seguinte, e `rollback` repõe a cópia mais recente.
+* **Instalar e atualizar, nunca no sítio:** por predefinição instala-se a etiqueta de versão assinada mais recente. É primeiro construída e verificada numa pasta à parte e só entra em serviço se a compilação passar; a versão anterior é guardada (em `.armor-updater/releases/`, ou em `.armor-updater/backups/` na disposição `checkout`) e o `rollback` volta a ela. A atualização é recusada se a cópia tiver alterações locais, um stash ou commits nunca enviados, se um ficheiro local fosse substituído ou se faltar espaço em disco.
 * **Um de cada vez, e por ordem:** um bloqueio impede que dois atualizadores trabalhem juntos num espaço de trabalho; um lote começa por ARMOR-COMMON (todas as construções precisam dele) e um projeto não é construído sem ele.
 * **Provas:** cada tentativa, bem-sucedida ou não, acrescenta uma linha a um registo local com o projeto, a versão e o commit antes e depois, e o motivo de uma falha.
 * **Requisitos:** um manifesto pode listar, no campo opcional `requires`, os projetos que têm de estar instalados primeiro; um lote coloca-os à frente, e uma instalação ou atualização é recusada com uma mensagem clara, na língua da janela, se algum deles faltar.
-* **Assinaturas, avisar por omissão:** uma revisão sem assinatura válida é instalada ou atualizada na mesma, e a janela e a linha de comandos indicam que não está assinada; escolher *exigir* nas definições (`"signature_policy": "require"`) recusa-a em vez disso.
+* **Versões assinadas por predefinição:** só se instala uma etiqueta `vX.Y.Z` cuja assinatura é verificada com as chaves fixadas. O canal `development` segue o ramo principal, e aí uma revisão sem assinatura é instalada com um aviso, salvo se se escolher *exigir*. O canal, a disposição e a política de assinatura estão nas Definições da janela.
 * **Cópias anteriores:** a janela pode restaurar a cópia anterior de um projeto ou apagar as cópias guardadas, e o `status` mostra quantas existem e o disco que ocupam.
 * **Uma CLI e uma consola de ambiente de trabalho opcional:** `armor-updater status`/`install`/`update`, e uma interface Qt Quick (`pip install ".[gui]"`) nos oito idiomas do ecossistema.
 
@@ -118,22 +118,22 @@ Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer
 
 | Ameaça | Defesa |
 |---|---|
-| Instala-se código comprometido | Os commits são verificados com assinantes de `data/allowed_signers` (formato OpenSSH) cuja impressão digital está fixada em `signature.py`; mudar o ficheiro sem mudar o pin faz falhar toda a verificação (fecha); `signature_policy` é `warn` (predefinição: instala e diz que não está assinado) ou `require` (recusa) |
-| Uma instalação a meio ou uma substituição no sítio | Nunca no sítio: tudo é construído e verificado num clone de preparação independente e promovido com duas mudanças de nome com diário (`promotion.json`); a cópia substituída fica em `.armor-updater/backups/` (as três mais recentes) |
-| Dois atualizadores na mesma pasta | Um bloqueio (`.armor-updater/lock`) que caduca às 6 horas |
+| Instala-se código comprometido | No canal predefinido só se instala uma etiqueta de versão assinada por uma chave fixada em `signature.py`; no canal `development` os commits são verificados com `data/allowed_signers` e `signature_policy` é `warn` (instala e avisa que não está assinado) ou `require` (recusa) |
+| Uma instalação a meio ou uma substituição no sítio | Tudo é construído e verificado numa pasta à parte e só depois entra em serviço (uma ligação que passa para uma nova pasta de versão, ou duas mudanças de nome com diário na disposição `checkout`); a versão anterior é guardada |
+| Dois atualizadores na mesma pasta | Um bloqueio do sistema operativo sobre `.armor-updater/lock.guard`, libertado quando o processo termina |
 | Uma dependência por construir | ARMOR-COMMON vai primeiro e um projeto não se constrói sem ele; o campo opcional `requires` do manifesto ordena um lote e recusa uma instalação com uma mensagem clara no idioma da janela |
-| Alterações locais perdidas | Uma atualização para o commit já instalado não faz nada; uma alteração local realmente sem commit é recusada de vez |
+| Alterações locais perdidas | Recusado sem alterar nada: alterações locais, um stash, commits locais nunca enviados ou um ficheiro local que a nova versão substituiria; os dados não versionados acompanham a atualização |
 | Uma descoberta falsa | Um projeto só conta com um `armor.project.json` válido que declare `ecosystem: "A.R.M.O.R."`; remotamente, cada repositório público da conta é verificado do mesmo modo |
 | GitHub lento ou em baixo | Tempo limite de 10 s, até 8 de cada vez, 3 repetições (espera base de 0,5 s), `ls-remote` 20 s; o atraso de minutos de `raw.githubusercontent.com` está previsto |
 
-Cada tentativa, bem-sucedida ou não, acrescenta uma linha ao registo local de provas (projeto, versão e commit antes e depois, razão de uma falha). As instalações precisam de `git` e das ferramentas de compilação de cada repositório; a assinatura só avisa, a menos que se escolha `require`; não foi executado contra todos os repositórios da família de ponta a ponta e não houve revisão independente.
+Cada tentativa, bem-sucedida ou não, acrescenta uma linha ao registo local de provas (projeto, versão e commit antes e depois, razão de uma falha). As instalações precisam de `git` e das ferramentas de compilação de cada repositório; por predefinição só se instalam versões assinadas; não foi executado contra todos os repositórios da família de ponta a ponta e não houve revisão independente.
 
 ## 🔌 Interfaces
 
 | Rota | Autenticação | O que faz |
 |---|---|---|
 | `armor-updater --cli status` | - | o que está instalado, a sua versão e a última no GitHub; `--workspace D`, `--offline` (só local), `--notes` (as notas reais de cada projeto), `--json` (legível por máquina) |
-| `armor-updater --cli install <project>` | - | clona, constrói e instala UM projeto ainda não instalado; `--no-build` só clona |
+| `armor-updater --cli install <project>` | - | clona, constrói e instala UM projeto ainda não instalado; `--no-build` só clona; `--bundle F` instala sem Internet a partir de um git bundle |
 | `armor-updater --cli update <project>` | - | atualiza um instalado, construído e verificado antes de o pôr no lugar; `--no-build` só obtém |
 | `armor-updater --cli rollback <project>` | - | repõe a cópia mais recente do checkout substituído |
 | `armor-updater --cli tools <project>` | - | que ferramentas de compilação a stack de um projeto precisa (Node.js, JDK, ESP-IDF, OpenSCAD...) e quais faltam aqui; `install` e `update` aceitam `--check-tools` para o dizer antes de começar; só um aviso, nada é bloqueado (saída 1 se faltar alguma) |
@@ -149,9 +149,12 @@ A janela (Qt Quick, `pip install ".[gui]"`, no Windows iniciada por `run-gui.vbs
 |---|---|---|
 | `--workspace` | a pasta-mãe da ferramenta | a raiz da pasta de trabalho a examinar |
 | `GITHUB_TOKEN` | opcional | sobe o limite do GitHub de 60 pedidos por hora; só se lê, nunca se escreve |
-| `signature_policy` | warn | `warn` instala e diz que não está assinado; `require` recusa; guardada em `~/.armor_updater_settings.json` |
+| `update_channel` | release | `release` instala a etiqueta assinada mais recente; `development` segue o ramo principal |
+| `signature_policy` | warn | para o canal `development`: `warn` instala e diz que não está assinado; `require` recusa; guardado em `~/.armor_updater_settings.json` |
+| `min_free_mb` | 500 | espaço que deve ficar livre além de uma cópia do projeto, em MB; 0 desliga a verificação |
+| `service_check` | true | diz que um serviço tem de ser reiniciado e verifica se ainda responde |
 | Cópias guardadas | 3 | as três mais recentes de cada projeto; `backups --prune N` muda-o |
-| Bloqueio | 6 h | um bloqueio mais antigo é ignorado |
+| Bloqueio | - | mantido pelo sistema enquanto um atualizador trabalha |
 
 `.env.example` mostra as variáveis que a compilação de um repositório pode ler. O idioma da janela segue `~/.armor_updater_settings.json` (e o antigo `~/.armor_updater_lang.json`).
 
@@ -161,7 +164,7 @@ A janela (Qt Quick, `pip install ".[gui]"`, no Windows iniciada por `run-gui.vbs
 
 ```bash
 pip install -e ".[dev]"                     # ou ".[dev,gui]" para a janela Qt Quick opcional
-python -m pytest tests -q                   # 1039 testes, cerca de seis minutos
+python -m pytest tests -q                   # 1138 testes, cerca de seis minutos
 armor-updater --cli status                  # estado local e do GitHub de cada repositório
 armor-updater --cli install ARMOR-NETWORK   # clona, constrói e instala um repositório ainda não instalado
 armor-updater --cli update ARMOR-NETWORK    # atualiza um instalado (construído e verificado antes de o pôr)
@@ -173,7 +176,7 @@ Consulte [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 ## 🧪 Testes
 
 ```powershell
-python -m pytest tests -q  # 1039 testes, cerca de seis minutos
+python -m pytest tests -q  # 1138 testes, cerca de seis minutos
 python -I tools/armor_ci_validate.py
 ```
 
@@ -196,9 +199,9 @@ python -I tools/armor_ci_validate.py
 | Vê | Porque | Faça |
 |---|---|---|
 | Uma atualização diz que nada aconteceu | o projeto já está no commit que o GitHub tem | nada a fazer |
-| Uma atualização é recusada por alterações locais | o checkout tem uma alteração sem commit | faça commit ou guarde à parte e atualize |
+| Uma atualização é recusada por alterações locais | o checkout tem uma alteração, um stash ou um commit nunca enviado | envie-o ou mude-o para outro sítio e atualize |
 | Diz que um requisito não está instalado | o manifesto lista-o em `requires` | instale primeiro esse projeto (um lote já os ordena) |
-| A janela ou a linha de comandos diz que a revisão não está assinada | `signature_policy` é `warn`, por isso instala e di-lo | escolha `require` nas definições para recusar revisões sem assinatura |
+| A janela ou a linha de comandos diz que a revisão não está assinada | o canal é `development` e `signature_policy` é `warn` | volte ao canal `release` ou escolha `require` |
 | Uma atualização estragou algo | a nova revisão compila mas não se comporta | `armor-updater --cli rollback <projeto>` repõe a cópia mais recente |
 
 ## 📂 Estrutura do repositório
@@ -223,7 +226,7 @@ ARMOR-UPDATER/
 │   ├── i18n.py i18n_pt.py i18n_recovery.py result_text.py     os oito idiomas
 │   ├── gui.py qt_gui.py qml/                                  a janela Qt Quick opcional
 │   └── data/ assets/                                          allowed_signers; o ícone
-├── tests/                                                     1039 testes em 57 módulos
+├── tests/                                                     1138 testes em 59 módulos
 ├── docs/                                                      CLI_REFERENCE.md, QML_DESKTOP_GUI.md
 ├── tools/                                                     as verificações de CI, o lançador e generate_app_icon.py
 ├── images/                                                    faixa, ícone e as imagens do README
